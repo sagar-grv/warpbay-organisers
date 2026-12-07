@@ -1,0 +1,25 @@
+name: Auto-pilot daily
+on:
+  schedule:
+    - cron: "30 4 * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  autopilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Fill missing contact details (empty fields only)
+        env:
+          SECRET: ${{ secrets.WARPBAY_CRON_SECRET }}
+        run: |
+          set -u
+          left=-1
+          for i in $(seq 1 60); do
+            out=$(curl -sS --max-time 70 -X POST -H "Authorization: Bearer $SECRET" "https://warpbay-organisers.vercel.app/api/enrich?n=4&links=1&pdf=1&img=1&yt=1" || echo '{"error":"curl"}')
+            echo "$out" | head -c 300; echo
+            if echo "$out" | grep -q '"error"'; then sleep 30; continue; fi
+            left=$(echo "$out" | sed -n 's/.*"remaining":\([0-9]*\).*/\1/p')
+            [ "${left:-1}" = "0" ] && break
+          done
+          echo "done, remaining=$left"
