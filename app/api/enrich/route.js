@@ -9,12 +9,12 @@ const needs = r => r.status === "ok" && (!r.email?.v || !r.address?.v || !r.phon
 export async function POST(req) {
   try {
     const n = Math.min(8, +(new URL(req.url).searchParams.get("n") || 4)); const rows = await readRows();
-    const todo = rows.filter(r => needs(r) && !/deep/.test(r.ai || ""));
+    const todo = rows.filter(r => needs(r) && !/deep2/.test(r.ai || ""));
     const batch = todo.slice(0, n);
     const res = await Promise.all(batch.map(async r => ({ r, x: await guard(r.inputUrl) })));
     const out = [], filled = [];
     for (const { r, x } of res) {
-      const m = { ...r, ai: ((r.ai || "") + "+deep").replace(/^\+/, "") };
+      const m = { ...r, ai: ((r.ai || "").replace(/\+?deep2?/g, "") + "+deep2").replace(/^\+/, "") };
       if (x.status === "ok") {
         const got = [];
         for (const f of ["email", "phone", "address"]) if (!m[f]?.v && x[f]?.v) { m[f] = x[f]; got.push(f); }
