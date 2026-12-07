@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
+import { emit } from "./task";
 export default function Discover({ onAdded }) {
   const [topic, setTopic] = useState(""); const [items, setItems] = useState([]); const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
+  useEffect(() => { if (busy) emit("discover", "Discover", "running", "Searching the web for \u201c" + topic + "\u201d and checking each site\u2026"); else if (msg) emit("discover", "Discover", /^Found/.test(msg) ? "done" : "error", msg); }, [busy, msg]);
   const load = () => fetch("/api/discover").then(r => r.json()).then(j => setItems(j.items || [])).catch(() => {});
   useEffect(() => { load(); }, []);
   const find = async () => { setBusy(true); setMsg(""); try { const r = await (await fetch("/api/discover", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ topic }) })).json(); setMsg(r.error || `Found ${r.found} suggestions. ${r.added} new organisers added below, ${r.known} already known, ${r.unreachable} skipped (site unreachable or blocks robots).`); await load(); } catch { setMsg("Search failed. Try again."); } finally { setBusy(false); } };

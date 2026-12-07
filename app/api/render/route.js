@@ -21,7 +21,7 @@ export async function POST(req) {
       if (x.status === "ok") x.ai = (x.ai || "") + "+js"; else { x.ai = "js-failed"; x.error = "tried browser: " + (x.error || "failed"); }
       res.push(x);
     }
-    await upsertRows(res);
+    const prevOk = new Set(rows.filter(r => r.status === "ok").map(r => r.inputUrl)); await upsertRows(res.filter(x => x.status === "ok" || !prevOk.has(x.inputUrl)));
     return Response.json({ scanned: res.length, remaining: Math.max(0, todo.length - res.length), got: res.map(x => x.status + ":" + (x.overall || 0)), ms: Date.now() - t0 });
   } catch (e) { return Response.json({ error: String(e.message || e).slice(0, 300) }, { status: 500 }); }
   finally { await browser?.close().catch(() => {}); }
