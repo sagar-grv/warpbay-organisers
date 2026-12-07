@@ -4,3 +4,4 @@ node_modules
 .env*
 *.pem
 *.png
+!.env.example
