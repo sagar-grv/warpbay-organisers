@@ -66,3 +66,22 @@
 @media(max-width:700px){.top{flex-wrap:wrap;row-gap:8px;padding-left:84px}.top .sp{flex-basis:100%;height:0}.top .btn{padding:6px 10px;font-size:12px}.pulse{display:none}}
 @media(max-width:700px){.drawer{padding:20px 16px}}
 @media(max-width:700px){.ledger{grid-template-columns:repeat(2,minmax(0,1fr))}.ledger div{padding:14px 16px;border-right:0;border-bottom:1px solid var(--line)}.ledger div:nth-child(odd){border-right:1px solid var(--line)}.ledger div:nth-last-child(-n+2){border-bottom:0}.ledger b{font-size:28px}}
+/* Research layout: filter panel, bulk bar, pagination, score badge */
+.rs{display:flex;gap:18px;align-items:flex-start}.rm{flex:1;min-width:0}
+.fp{width:250px;flex:none;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.tabs3{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--soft);border-radius:10px;padding:3px}.tabs3 button{border:0;background:none;border-radius:8px;padding:6px 2px;cursor:pointer;color:var(--mute);font:500 11px var(--sans);display:flex;flex-direction:column;align-items:center}.tabs3 button b{font:600 14px var(--mono);color:var(--ink)}.tabs3 button.on{background:var(--panel);box-shadow:0 1px 3px #0002;color:var(--ink)}
+.fg{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px}.fg h4{margin:0;font:600 12px var(--sans);display:flex;justify-content:space-between}
+.opt{display:flex;align-items:center;gap:8px;font:13px var(--sans);cursor:pointer}.opt small{margin-left:auto;color:var(--mute)}
+.bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:color-mix(in srgb,var(--accent) 10%,var(--panel));border:1px solid var(--accent);border-radius:12px;padding:8px 12px;margin-bottom:10px}
+.menu{position:absolute;z-index:20;top:100%;left:0;margin-top:6px;width:260px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);padding:8px;display:flex;flex-direction:column;gap:6px;font-weight:400}
+.mi{max-height:200px;overflow:auto;display:flex;flex-direction:column}.mi button{all:unset;cursor:pointer;display:flex;justify-content:space-between;padding:7px 8px;border-radius:8px;font:13px var(--sans)}.mi button:hover{background:var(--soft)}
+.pager{display:flex;gap:10px;align-items:center;margin-top:14px;font:13px var(--sans);color:var(--mute)}.pager .sp{flex:1}.pager b{color:var(--ink)}
+.sb{display:inline-block;padding:4px 10px;border-radius:8px;font:600 12px var(--mono);white-space:nowrap}.sb.x{background:#d9f5e3;color:#0a6b33}.sb.g{background:#e2f0ff;color:#14509c}.sb.f{background:#fff1cf;color:#8a5a00}.sb.l{background:#fde0e0;color:#a12828}
+[data-theme=dark] .sb.x{background:#12351f;color:#7be0a2}[data-theme=dark] .sb.g{background:#142a45;color:#8ab8f5}[data-theme=dark] .sb.f{background:#3d2f0a;color:#f0c35a}[data-theme=dark] .sb.l{background:#431818;color:#f19a9a}
+.sc{justify-self:end}.lk{display:flex;gap:8px}.lk a{text-decoration:none;color:var(--mute);font-size:15px}.lk a:hover{color:var(--accent)}.btn.sv{padding:5px 10px;font-size:12px}.btn.sv.on{background:var(--soft)}
+.kwc{display:inline-block;background:var(--soft);border-radius:6px;padding:2px 6px;margin-right:4px;font-size:11.5px}.head button{white-space:nowrap}
+@media(max-width:900px){.rs{flex-direction:column}.fp{width:100%;position:static;max-height:none}.item{grid-template-columns:auto 1fr auto!important}.item>*{display:none}.item>.ck,.item>.nmc,.item>.sc{display:block}.menu{width:220px}}
+.list{overflow-x:auto}.list .head,.list .item{min-width:1120px}.hero{margin-bottom:8px}.hero p{display:none}.hero h1{font-size:40px;margin:0}.ledger b{font-size:28px}
+.list .head,.list .item{min-width:840px}.dom{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nmc{overflow:hidden}
+@media(max-width:900px){.list .head,.list .item{min-width:0}.list{overflow-x:hidden}.item .nm{white-space:normal}}
+.rm{min-width:0}.rm .search{min-width:0;flex:1 1 220px}@media(max-width:900px){.shell{overflow-x:hidden}.rm .bar{max-width:100%}}
