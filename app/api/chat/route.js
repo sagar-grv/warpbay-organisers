@@ -1,4 +1,5 @@
 import { compat } from "../../../lib/ai.js";
+import { logAct } from "../../../lib/activity.js";
 import { readRows, readEdits, applyEdits } from "../../../lib/store.js";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -7,6 +8,7 @@ const MODELS = (process.env.GEMINI_MODELS || "gemini-3.1-flash-lite,gemini-2.5-f
 export async function POST(req) {
   const b = await req.json().catch(() => ({})); const q = String(b.question || "").slice(0, 600); if (!q) return Response.json({ error: "empty question" }, { status: 400 });
   const key = process.env.GEMINI_API_KEY; if (!key) return Response.json({ error: "AI key missing" }, { status: 500 });
+  await logAct(req, { action: "ask", area: "ask ai", target: q.slice(0, 200), detail: "question to the AI assistant" });
   const ed = await readEdits(); const rows = (await readRows()).map(r => applyEdits(r, ed));
   const table = rows.filter(r => r.status === "ok").map(r => [r.name, r.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""), r.org, r.type, r.email?.v || "-", r.address?.v || "-", (r.events?.list || []).slice(0, 4).map(e => e.v + (e.date ? " (" + e.date + ")" : "")).join("; ") || "-", r.overall + "%"].join(" | ")).join("\n");
   const failed = rows.filter(r => r.status !== "ok").length;

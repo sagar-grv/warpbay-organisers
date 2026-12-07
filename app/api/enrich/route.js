@@ -1,3 +1,4 @@
+import { logAct } from "../../../lib/activity.js";
 import { scanOne } from "../../../lib/scrape.js";
 import { readRows, upsertRows } from "../../../lib/store.js";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,7 @@ export async function POST(req) {
       out.push(m);
     }
     if (out.length) await upsertRows(out);
+    if (batch.length) await logAct(req, { action: "run", area: "auto-pilot", target: batch.length + " sites", detail: "filled gaps: " + (Array.isArray(filled) ? filled.length : "") + " organisers updated" });
     return Response.json({ scanned: batch.length, filled, remaining: Math.max(0, todo.length - batch.length) });
   } catch (e) { return Response.json({ error: String(e.message || e).slice(0, 300) }, { status: 500 }); }
 }

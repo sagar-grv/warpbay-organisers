@@ -1,3 +1,4 @@
+import { logAct } from "../../../lib/activity.js";
 import { token } from "../../../lib/session.js";
 export const dynamic = "force-dynamic";
 const tries = new Map(); const WINDOW = 15 * 60 * 1000, MAXFAIL = 10;
@@ -7,8 +8,8 @@ export async function POST(req) {
   if (fails.length >= MAXFAIL) return Response.json({ ok: false, error: "Too many attempts. Try again in 15 minutes." }, { status: 429 });
   const { password } = await req.json().catch(() => ({}));
   const pw = process.env.APP_PASSWORD;
-  if (!pw || password !== pw) { fails.push(Date.now()); await new Promise(r => setTimeout(r, 600)); return Response.json({ ok: false }, { status: 401 }); }
-  tries.delete(ip); const res = Response.json({ ok: true });
+  if (!pw || password !== pw) { fails.push(Date.now()); await logAct(req, { who: { user: "unknown", role: "" }, action: "sign-in denied", area: "access", target: "password", detail: "wrong password, IP " + ip.slice(0, 45) }); await new Promise(r => setTimeout(r, 600)); return Response.json({ ok: false }, { status: 401 }); }
+  tries.delete(ip); await logAct(req, { who: { user: "password login (shared)", role: "admin" }, action: "sign-in", area: "access", target: "password", detail: "signed in with the shared password, IP " + ip.slice(0, 45) }); const res = Response.json({ ok: true });
   res.headers.append("Set-Cookie", `wb_session=${await token(pw)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`);
   return res;
 }

@@ -1,3 +1,4 @@
+import { logAct } from "../../../lib/activity.js";
 import { derive } from "../../../lib/derive.js";
 import { groupDupes } from "../../../lib/dupes.js";
 import { readRows, readEdits, applyEdits, getKeywords, addEdit, tab, readMerges, bustMerges } from "../../../lib/store.js";
@@ -23,7 +24,7 @@ async function post(req) {
     const m = await readMerges(); const items = [...m.merged].filter(([, v]) => v.at === String(b.at)); if (!items.length) return Response.json({ error: "Nothing to undo" }, { status: 404 });
     let prev = {}; for (const [, v] of items) { try { prev = JSON.parse(v.snap).prev || prev; } catch {} } const keep = items[0][1].keep; const ch = (() => { try { return JSON.parse(items[0][1].snap).changed || []; } catch { return []; } })();
     for (const f of ch) await addEdit(keep, f, f === "bookmark" ? "0" : String(prev[f] ?? ""));
-    await tab.add("App Merges", MH, items.map(([u, v]) => [u, v.keep, "", at, "undone"])); bustMerges(); return Response.json({ ok: true, restored: items.length });
+    await tab.add("App Merges", MH, items.map(([u, v]) => [u, v.keep, "", at, "undone"])); bustMerges(); await logAct(req, { action: "restore", area: "duplicates", target: keep, detail: `merge undone, ${items.length} organiser(s) restored` }); return Response.json({ ok: true, restored: items.length });
   }
   if (b.action !== "merge") return Response.json({ error: "bad request" }, { status: 400 });
   const keep = s(b.keep), rem = [...new Set((Array.isArray(b.remove) ? b.remove : []).map(s))].filter(u => u !== keep);
@@ -46,5 +47,5 @@ async function post(req) {
   if (vrows.length) await tab.add("App Views", VH, vrows);
   await tab.add("App Merges", MH, rem.map(u => { const r = by.get(u); return [u, keep, JSON.stringify({ prev, changed, removed: { name: r.name, email: r.email?.v || "", phone: r.phone?.v || "", address: r.address?.v || "", overall: r.overall || 0, events: (r.events?.list || []).length } }).slice(0, 4000), at, "merged"]; }));
   } catch (e) { for (const f of changed) { try { await addEdit(keep, f, f === "bookmark" ? "0" : String(prev[f] ?? "")); } catch {} } throw e; }
-  bustMerges(); return Response.json({ ok: true, merged: rem.length, changed });
+  bustMerges(); await logAct(req, { action: "update", area: "duplicates", target: K.name || keep, detail: `merged ${rem.length} duplicate(s) into it (hidden, undo possible): ` + rem.map(u => by.get(u).name || u).join(", ") + (changed.length ? " | fields taken: " + changed.join(", ") : "") }); return Response.json({ ok: true, merged: rem.length, changed });
 }

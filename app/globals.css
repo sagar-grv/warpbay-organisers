@@ -157,3 +157,10 @@ html[data-rail=open] .rail{width:176px;box-shadow:6px 0 24px rgba(0,0,0,.18)}
 .selw .selmenu{left:auto;right:0}
 .item{position:relative}.item .rowdel{position:absolute;right:6px;top:4px;font-size:11px;line-height:1;opacity:0}.item:hover .rowdel,.item .rowdel:focus{opacity:.8}
 @media(hover:none){.item .rowdel{opacity:.6}}
+
+.actc{margin-top:22px;max-width:1500px}.acth{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}.acta{display:flex;gap:8px}
+.actf{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 6px}.actf .inp{width:auto;min-width:150px}.actf #actq{flex:1;min-width:200px}.actn{font-size:12px;color:var(--mute);margin:6px 0}
+.actr{display:grid;grid-template-columns:150px 210px 110px minmax(0,1fr);gap:12px;padding:10px 4px;border-top:1px solid var(--line);align-items:start;font-size:13px}
+.actt{color:var(--mute);font-family:var(--mono,monospace);font-size:12px}.actu{overflow-wrap:anywhere}.actb{border:1px solid;border-radius:999px;padding:1px 9px;font-size:11px;font-weight:600;justify-self:start;white-space:nowrap}
+.actw{min-width:0;overflow-wrap:anywhere}.actw small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
+@media(max-width:900px){.actr{grid-template-columns:1fr auto;row-gap:4px}.actt{grid-column:1}.actb{grid-column:2;grid-row:1}.actu{grid-column:1 / -1}.actw{grid-column:1 / -1}.actf .inp{flex:1 1 140px}}

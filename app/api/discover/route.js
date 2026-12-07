@@ -1,4 +1,5 @@
 import { tab, inputUrls, addImports } from "../../../lib/store.js";
+import { logAct } from "../../../lib/activity.js";
 import { compat } from "../../../lib/ai.js";
 import { get } from "../../../lib/scrape.js";
 export const dynamic = "force-dynamic";
@@ -13,9 +14,10 @@ export async function POST(req) {
   if (b.action === "dismiss" || b.action === "add") {
     const u = String(b.url || ""); const cur = (await list()).find(x => x.url === u); if (!cur) return Response.json({ error: "unknown candidate" }, { status: 404 });
     if (b.action === "add") await addImports([u], "discovery");
-    await tab.add("App Discovery", H, [[u, cur.name, cur.topic, b.action === "add" ? "added" : "dismissed", cur.source, new Date().toISOString()]]); return Response.json({ ok: true });
+    await tab.add("App Discovery", H, [[u, cur.name, cur.topic, b.action === "add" ? "added" : "dismissed", cur.source, new Date().toISOString()]]); await logAct(req, { action: b.action === "add" ? "create" : "delete", area: "discover", target: cur.name || u, detail: (b.action === "add" ? "added to the scan list: " : "dismissed suggestion: ") + u }); return Response.json({ ok: true });
   }
   const topic = String(b.topic || "").trim().slice(0, 120); if (!topic) return Response.json({ error: "Enter an industry or topic" }, { status: 400 });
+  await logAct(req, { action: "run", area: "discover", target: topic, detail: "searched for new organisers" });
   const key = process.env.GEMINI_API_KEY; if (!key) return Response.json({ error: "no AI key" }, { status: 500 });
   const prompt = `Find companies that organise trade shows, exhibitions or conferences about: ${topic}. Prefer organisers in India. Only real organiser companies with their own official website, not venues, listing portals or ticket sites. Answer with one line per company in exactly this format: Company name | https://official-website. Give up to 12 lines and nothing else.`;
   const ask = (m = "gemini-2.5-flash-lite") => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }] }) });
