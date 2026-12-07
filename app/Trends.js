@@ -16,7 +16,7 @@ export function parseStart(t) {
 const pct = (n, d) => d ? Math.round(n / d * 100) : 0;
 const C = { Yes: "var(--hi)", Maybe: "var(--mid)", No: "var(--lo)" };
 function Area({ data, onPick }) {
-  const W = 760, H = 220, P = { l: 30, r: 10, t: 14, b: 34 }; const mx = Math.max(1, ...data.map(d => d[1])); const n = data.length;
+  const W = 760, H = 220, P = { l: 30, r: 16, t: 28, b: 34 }; const mx = Math.max(1, ...data.map(d => d[1])); const n = data.length;
   if (!n) return <div className="none">No dated events</div>;
   const x = i => P.l + (n === 1 ? (W - P.l - P.r) / 2 : i * (W - P.l - P.r) / (n - 1)); const y = v => P.t + (H - P.t - P.b) * (1 - v / mx);
   const pts = data.map((d, i) => [x(i), y(d[1])]); const line = pts.map((p, i) => (i ? "L" : "M") + p[0] + " " + p[1]).join(" ");
