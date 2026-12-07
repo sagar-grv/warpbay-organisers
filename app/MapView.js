@@ -15,7 +15,7 @@ export default function MapView({ rows, onOpen }) {
     layer.current.clearLayers(); const pts = [];
     rows.forEach(r => { const g = geo[r.address.v]; if (!g || !g[0] || isNaN(g[0])) return; pts.push([g[0], g[1]]); const col = r.org === "Yes" ? "#1f9d63" : r.org === "Maybe" ? "#d99a1e" : "#8a8f98";
       const m = Lf.circleMarker([g[0], g[1]], { radius: 7, color: "#fff", weight: 2, fillColor: col, fillOpacity: g[2] === "area" ? 0.45 : 0.95 }).addTo(layer.current);
-      m.bindTooltip(r.name + (g[2] === "area" ? " (approximate area)" : "")); m.on("click", () => onOpen(r)); });
+      { const tip = document.createElement("span"); tip.textContent = String(r.name || "") + (g[2] === "area" ? " (approximate area)" : ""); m.bindTooltip(tip); } m.on("click", () => onOpen(r)); });
     if (pts.length) map.current.fitBounds(pts, { padding: [30, 30], maxZoom: 9 });
   })(); }, [geo, rows]);
   useEffect(() => () => { map.current && map.current.remove(); map.current = null; }, []);

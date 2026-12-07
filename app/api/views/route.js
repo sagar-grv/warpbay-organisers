@@ -2,7 +2,7 @@ import { tab } from "../../../lib/store.js";
 export const dynamic = "force-dynamic";
 const H = ["kind", "name", "payload", "action", "at"];
 export async function GET() {
-  const views = {}, lists = {};
+  const views = Object.create(null), lists = Object.create(null);
   for (const [k, n, p, a] of await tab.read("App Views", H)) {
     if (k === "view") { if (a === "delete") delete views[n]; else { try { views[n] = JSON.parse(p); } catch {} } }
     else if (k === "list") { lists[n] = lists[n] || new Set(); if (a === "remove") lists[n].delete(p); else if (a === "add") { if (p) lists[n].add(p); } else if (a === "delete") delete lists[n]; }

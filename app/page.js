@@ -55,6 +55,7 @@ export default function Page() {
   const scan = async () => { setBusy(true); try { for (let i = 0; i < 60; i++) { const r = await (await fetch("/api/scan", { method: "POST" })).json(); if (!r.scanned || !r.remaining) break; } } finally { setBusy(false); } };
   const post = (inputUrl, field, value) => fetch("/api/edit", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ inputUrl, field, value }) });
   const patch = (r, f, v) => { const n = f === "reviewed" ? { ...r, reviewed: v === "1" } : f === "org" ? { ...r, org: v, edited: [...(r.edited || []), "org"] } : { ...r, [f]: { v, c: v ? 100 : 0, src: "edited" }, edited: [...(r.edited || []), f] }; setRows(cur => cur.map(x => x.inputUrl === r.inputUrl ? n : x)); setOpen(n); };
+  useEffect(() => { setEditing(null); }, [open?.inputUrl]);
   const [me, setMe] = useState(null); useEffect(() => { fetch("/api/auth/me").then(r => r.json()).then(setMe).catch(() => {}); }, []);
   const signOut = async () => { await fetch("/api/auth/logout", { method: "POST" }); location.href = "/login"; };
   const [sched, setSched] = useState(null);
