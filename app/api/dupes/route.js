@@ -14,7 +14,8 @@ export async function GET() {
   const name = u => rows.find(r => r.inputUrl === u)?.name || u;
   return Response.json({ groups, merged: live.map(x => ({ ...x, keepName: name(x.keep) })), separate: m.separate.size });
 }
-export async function POST(req) {
+export async function POST(req) { try { return await post(req); } catch (e) { console.error("DUPES POST", e?.message, e?.stack?.split("\n").slice(0,4).join(" | ")); return Response.json({ error: "Merge failed, nothing was changed. Try again in a minute. (" + String(e?.message || e).slice(0, 120) + ")" }, { status: 500 }); } }
+async function post(req) {
   const b = await req.json().catch(() => ({})); const at = new Date().toISOString(); const s = v => String(v ?? "").slice(0, 300);
   if (b.action === "separate") { const us = (Array.isArray(b.urls) ? b.urls : []).slice(0, 12).map(s); if (us.length < 2) return Response.json({ error: "bad request" }, { status: 400 }); await tab.add("App Merges", MH, us.map(u => [u, "", "", at, "separate"])); bustMerges(); return Response.json({ ok: true }); }
   if (b.action === "unseparate") { const m = await readMerges(); await tab.add("App Merges", MH, [...m.separate].map(u => [u, "", "", at, "unseparate"])); bustMerges(); return Response.json({ ok: true }); }
@@ -31,6 +32,7 @@ export async function POST(req) {
   if (!K || rem.some(u => !by.has(u))) return Response.json({ error: "One of those organisers no longer exists. Reload the page." }, { status: 404 });
   const all = [K, ...rem.map(u => by.get(u))]; const picks = b.picks || {}; const changed = []; const prev = { name: K.name || "", org: K.org || "", bookmark: K.bookmarked ? "1" : "0" }; for (const f of FIELDS) prev[f] = K[f]?.v || "";
   const val = (r, f) => f === "name" || f === "org" ? r[f] || "" : r[f]?.v || "";
+  try {
   for (const f of [...FIELDS, "name", "org"]) {
     let src = picks[f] && all.find(r => r.inputUrl === picks[f]);
     if (!src) { src = K; if (!val(K, f)) { const c = rem.map(u => by.get(u)).filter(r => val(r, f)).sort((a, z) => (z[f]?.c || 0) - (a[f]?.c || 0))[0]; if (c) src = c; } }
@@ -43,5 +45,6 @@ export async function POST(req) {
   const nt = rem.map(u => notes[u]).filter(Boolean); if (nt.length) vrows.push(["note", keep, [notes[keep], ...nt].filter(Boolean).join(" / ").slice(0, 1000), "save", at]);
   if (vrows.length) await tab.add("App Views", VH, vrows);
   await tab.add("App Merges", MH, rem.map(u => { const r = by.get(u); return [u, keep, JSON.stringify({ prev, changed, removed: { name: r.name, email: r.email?.v || "", phone: r.phone?.v || "", address: r.address?.v || "", overall: r.overall || 0, events: (r.events?.list || []).length } }).slice(0, 4000), at, "merged"]; }));
+  } catch (e) { for (const f of changed) { try { await addEdit(keep, f, f === "bookmark" ? "0" : String(prev[f] ?? "")); } catch {} } throw e; }
   bustMerges(); return Response.json({ ok: true, merged: rem.length, changed });
 }
