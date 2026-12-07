@@ -131,3 +131,20 @@
 @media(max-width:900px){.shell{padding-right:16px}.rs{display:block;width:100%;max-width:100%}.rm{width:100%;max-width:100%;flex:none}}
 @media(max-width:900px){.rm .bar select{max-width:100%;min-width:0}.rm .bar label{min-width:0;max-width:100%;flex-wrap:wrap}}
 @media(max-width:900px){.rm .bar label.search{flex-wrap:nowrap}}
+
+.rail .railtoggle{position:absolute;right:-13px;top:50%;transform:translateY(-50%);width:26px;height:26px;padding:0;border-radius:50%;background:var(--panel);border:1px solid var(--line);align-items:center;justify-content:center;gap:0;z-index:8;color:var(--mute);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.rail .railtoggle:hover{background:var(--soft);color:var(--ink)}
+html[data-rail=closed] .rail{width:64px}
+html[data-rail=closed] .rail button:not(.railtoggle){width:48px}
+html[data-rail=closed] .rail button:not(.railtoggle) span{display:none}
+html[data-rail=closed] .top{padding-left:88px}html[data-rail=closed] .shell{padding-left:92px}
+html[data-rail=open] .rail{width:184px;align-items:stretch;padding:14px 10px}
+html[data-rail=open] .rail .rl{padding-left:10px}
+html[data-rail=open] .rail button:not(.railtoggle){flex-direction:row;width:auto;gap:12px;padding:10px 12px;font-size:13px}
+html[data-rail=open] .top{padding-left:208px}html[data-rail=open] .shell{padding-left:212px}
+@media(max-width:700px){
+html[data-rail=closed] .top{padding-left:68px}html[data-rail=closed] .shell{padding-left:68px}
+html[data-rail=closed] .rail{width:52px}html[data-rail=closed] .rail button:not(.railtoggle){width:40px}
+html[data-rail=open] .top,html[data-rail=open] .shell{padding-left:68px}
+html[data-rail=open] .rail{width:176px;box-shadow:6px 0 24px rgba(0,0,0,.18)}
+}
