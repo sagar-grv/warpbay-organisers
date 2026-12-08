@@ -7,6 +7,7 @@ Status labels: BUILT (on branch feat/whr-parity), PROPOSAL (not built, needs Sag
 1. Input: URLs in Inputs/Discovery/Import. BUILT
 2. Scan queue: scan button, daily cron, and "Qualify next 5" batch. Small batches, 40s time-out per site, failed sites move on. BUILT
 3. Crawl layer: Crawlee (free, Apache-2.0, Node, runs inside the app, no browser, no paid service). Follows every same-site anchor tag as a page (event-like links first, depth 2, 12 pages max, robots.txt respected, public addresses only). BUILT
+3a. Optional Firecrawl backend (OFF by default): only for near-empty JS pages, capped at 900 credits/month so it stays inside the 1,000 free. Crawlee is always the fallback. BUILT, UNTESTED (no key)
 3b. Scrape: meta title, description, header, footer, overview, contact pages, event pages (up to 5 extra), exhibitor lists (robots.txt respected). BUILT
 4. Keyword check: Yes vs No lists (Doc 1, Doc 2). 25+ No = automatic No. More No = No. More Yes = Next stage. Tie = Needs review. Booth builders = No. BUILT
 5. Website domain matching: footer email domain vs site domain. BUILT

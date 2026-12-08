@@ -33,5 +33,5 @@ export async function GET() {
   }
   const c = { Irrelevant: out.filter(o => o.irrelevant).length }; for (const o of out) c[o.verdict] = (c[o.verdict] || 0) + 1;
   const pending = Math.max(0, raw.filter(r => r.status === "ok").length - new Set(q.map(a => a[0])).size);
-  return Response.json({ rows: out, counts: c, pending });
+  return Response.json({ rows: out, counts: c, pending, total: raw.filter(r => r.status === "ok").length });
 }
