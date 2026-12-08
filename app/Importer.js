@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { emit } from "./task";
 // Minimal CSV parser (quotes, commas, newlines).
-function parse(t) { const rows = []; let r = [], c = "", q = false; t = t.replace(/^\uFEFF/, ""); for (let i = 0; i < t.length; i++) { const ch = t[i]; if (q) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; } else if (ch === '"') q = true; else if (ch === ",") { r.push(c); c = ""; } else if (ch === "\n" || ch === "\r") { if (ch === "\r" && t[i + 1] === "\n") i++; r.push(c); c = ""; if (r.some(x => x.trim())) rows.push(r); r = []; } else c += ch; } r.push(c); if (r.some(x => x.trim())) rows.push(r); return rows; }
+export function parse(t) { const rows = []; let r = [], c = "", q = false; t = t.replace(/^\uFEFF/, ""); for (let i = 0; i < t.length; i++) { const ch = t[i]; if (q) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; } else if (ch === '"') q = true; else if (ch === ",") { r.push(c); c = ""; } else if (ch === "\n" || ch === "\r") { if (ch === "\r" && t[i + 1] === "\n") i++; r.push(c); c = ""; if (r.some(x => x.trim())) rows.push(r); r = []; } else c += ch; } r.push(c); if (r.some(x => x.trim())) rows.push(r); return rows; }
 const SAMPLE = "website,organiser name\nhttps://example-expo.com,Example Expo Pvt Ltd\nexample-summit.org,Example Summit\n";
 export default function Importer({ onDone }) {
   const [data, setData] = useState(null); const [col, setCol] = useState(0); const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false); const [fname, setFname] = useState("");
