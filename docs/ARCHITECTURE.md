@@ -34,3 +34,17 @@ No go-live, merge, deploy or email sending without his yes. Free tools only. No 
 
 ## 7. Open questions
 alpcord / ia-meetings status; similarity method; score cutoff number; what comes after the score.
+
+## 8. Large-scale design (3,000 to 100,000+ sites)
+Layers, each usable alone, no AI needed:
+1. Ingest: CSV/Discover in chunks of 500, de-duplicated by root domain, stored as "waiting". BUILT (chunks); root-domain dedupe exists via Duplicates view.
+2. Crawl (Crawlee): depth 1 = home page only, up to 3 depths, 8/14/20 page caps. BUILT.
+   Early discard at depth 1: if the home page alone is a clear No (auto-No, booth builder, or No keywords ahead by 3+), stop, no deeper crawl, no AI. BUILT. 1 of 20 marked sites discarded early (a No site), 0 wrongly.
+   Deeper pass only when email, phone, address or events are still missing. BUILT.
+3. Organise: raw HTML to fields (name, meta, overview, email, phone, address, events with dates, exhibitors, page URLs, domain match). BUILT. Validation: emails/phones format, dates unambiguous year, domain match label.
+4. Pre-process/rules: keyword counts, verdict, upcoming check, volume score, similarity. BUILT. Pure code, repeatable, explainable (every verdict has a reason).
+5. Optional AI layer (OFF in the qualify queue): reads only sites left "Needs review" or with thin data, copies values only if they appear in the page text (existing verify step). Raises accuracy on edge cases; never the decider alone. Existing Gemini free-tier code stays behind a key.
+6. Store: Supabase tables; qualify keeps the latest run per site plus history.
+7. Show only what is needed: Qualify default view = Next stage and Needs review; No and Irrelevant behind filters; each row expandable for evidence.
+8. Throughput: batches of 50 (10 calls of 5), at most 3 crawls at once per server, 600 KB page cap. About 3.6 s per site effective. 3,000 sites is roughly 3 hours of browser-open time, so unattended running (GitHub Actions worker) is the proposal for scale. PROPOSAL, needs his yes.
+9. Not defined yet: his final field list and validations document (he said he will send it). The data format will be fitted to it when it arrives.

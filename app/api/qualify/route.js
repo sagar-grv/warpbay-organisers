@@ -14,10 +14,10 @@ export async function POST(req) {
     const todo = raw.filter(r => r.status === "ok" && !have.has(r.inputUrl));
     // A batch of 50 is sent as 10 parallel calls of 5. Each call takes its own slice (slot) of the waiting list so none overlap.
     const batch = todo.slice(slot * n, slot * n + n);
-    const res = await Promise.all(batch.map(r => Promise.race([scanOne(r.inputUrl, { exhibitors: false }), new Promise(x => setTimeout(() => x({ status: "failed" }), 40000))]).catch(() => ({ status: "failed" })).then(x => ({ u: r.inputUrl, x }))));
+    const res = await Promise.all(batch.map(r => Promise.race([scanOne(r.inputUrl, { exhibitors: false, ai: false }), new Promise(x => setTimeout(() => x({ status: "failed" }), 40000))]).catch(() => ({ status: "failed" })).then(x => ({ u: r.inputUrl, x }))));
     const at = new Date().toISOString();
     // A site that cannot be read gets a "Needs review" row so the queue moves on instead of retrying forever.
-    const rows = res.map(({ u, x }) => { const z = x.qual; return z ? [u, z.verdict, z.why, z.yes, z.no, z.domain.label, z.upcomingEvent ? "yes" : "no", z.upcomingPage || "", JSON.stringify({ yesHits: z.yesHits, noHits: z.noHits, pages: z.pages, eventPages: z.eventPages, events: z.events, domain: z.domain, score: z.score, scoreParts: z.scoreParts, irrelevant: z.irrelevant, similar: z.similar, meta: z.meta, pageEvents: z.pageEvents, boothShows: z.boothShows }).slice(0, 40000), at] : [u, "Needs review", "Site could not be read this time", 0, 0, "No footer email found", "no", "", "{}", at]; });
+    const rows = res.map(({ u, x }) => { const z = x.qual; return z ? [u, z.verdict, z.why, z.yes, z.no, z.domain.label, z.upcomingEvent ? "yes" : "no", z.upcomingPage || "", JSON.stringify({ yesHits: z.yesHits, noHits: z.noHits, pages: z.pages, eventPages: z.eventPages, events: z.events, domain: z.domain, score: z.score, scoreParts: z.scoreParts, irrelevant: z.irrelevant, similar: z.similar, meta: z.meta, pageEvents: z.pageEvents, boothShows: z.boothShows, crawl: x.crawl }).slice(0, 40000), at] : [u, "Needs review", "Site could not be read this time", 0, 0, "No footer email found", "no", "", "{}", at]; });
     if (rows.length) await tab.add("App Qualify", QH, rows);
     return Response.json({ done: rows.length, remaining: Math.max(0, todo.length - rows.length), total: raw.filter(r => r.status === "ok").length });
   } catch (e) { return Response.json({ error: "Qualification run failed. Try again." }, { status: 500 }); }
