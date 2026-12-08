@@ -164,3 +164,13 @@ html[data-rail=open] .rail{width:176px;box-shadow:6px 0 24px rgba(0,0,0,.18)}
 .actt{color:var(--mute);font-family:var(--mono,monospace);font-size:12px}.actu{overflow-wrap:anywhere}.actb{border:1px solid;border-radius:999px;padding:1px 9px;font-size:11px;font-weight:600;justify-self:start;white-space:nowrap}
 .actw{min-width:0;overflow-wrap:anywhere}.actw small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
 @media(max-width:900px){.actr{grid-template-columns:1fr auto;row-gap:4px}.actt{grid-column:1}.actb{grid-column:2;grid-row:1}.actu{grid-column:1 / -1}.actw{grid-column:1 / -1}.actf .inp{flex:1 1 140px}}
+
+/* Leads pipeline */
+.kpib{all:unset;cursor:pointer;box-sizing:border-box;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 18px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:2px}
+.kpib:hover{border-color:var(--accent)}.kpib.on{border-color:var(--accent);outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent)}
+.kpib b{font:400 30px var(--serif)}.kpib span{font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}.kpib small{font-size:12px;color:var(--mute)}
+.ldc small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ldr{font-size:13px;padding:2px 0}.ldr.miss{color:var(--mute)}
+.icpw{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.icpr{display:flex;flex-direction:column;gap:3px;font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+.icpr input{width:70px;padding:6px 8px;border:1px solid var(--soft);border-radius:8px;background:var(--bg,transparent);color:inherit;font:13px var(--sans)}
