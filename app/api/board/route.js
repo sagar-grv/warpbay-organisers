@@ -12,11 +12,16 @@ export async function GET(req) {
   const rows = raw.map(r => derive(applyEdits(r, ed), K));
   const org = rows.find(r => r.inputUrl === url);
   if (!org) return Response.json({ error: "Organiser not found" }, { status: 404 });
-  const praw = await tab.read("App Participants", PH).catch(() => []);
+  const praw = await Promise.resolve().then(() => tab.read("App Participants", PH)).catch(() => []);
   // latest record per event+company wins
   const byEvent = new Map(), seen = new Set();
   for (const [key, company, role, source, at] of [...praw].reverse()) { const k = key + "|" + company.toLowerCase(); if (seen.has(k)) continue; seen.add(k); (byEvent.get(key) || byEvent.set(key, []).get(key)).push({ company, role, at }); }
-  const evKey = (u, e) => u + "|" + e.v + "|" + (e.date || "");
+  // Dates in the data are free text. Parse only what is unambiguous (4-digit year, optional month name); never guess.
+const MON = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+const ym = t => { t = String(t || ""); const y = t.match(/\b(19|20)\d\d\b/g); if (!y || new Set(y).size > 1) return null; const m = [...new Set((t.toLowerCase().match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/g) || []).map(x => MON.indexOf(x.slice(0, 3))))]; return { y: +y[0], m: m.length === 1 ? m[0] : null }; };
+// -1 if a is earlier than b, 1 if later, 0 when it cannot be told safely
+const cmp = (a, b) => { a = ym(a); b = ym(b); if (!a || !b) return 0; if (a.y !== b.y) return a.y < b.y ? -1 : 1; if (a.m == null || b.m == null || a.m === b.m) return 0; return a.m < b.m ? -1 : 1; };
+const evKey = (u, e) => u + "|" + e.v + "|" + (e.date || "");
   const mine = (org.events?.list || []).map(e => ({ key: evKey(org.inputUrl, e), name: e.v, date: e.date || "" }));
   const myCo = new Map(); for (const m of mine) for (const p of byEvent.get(m.key) || []) myCo.set(p.company.toLowerCase(), { company: p.company, event: m.name, date: m.date });
   // every other event that has participants, ranked by exhibitors shared with my events
@@ -33,7 +38,7 @@ export async function GET(req) {
   const churn = [];
   for (const c of competing) {
     if (!c.date) continue;
-    for (const p of c.exhibitors) { const m = myCo.get(p.toLowerCase()); if (m && m.date && m.date < c.date) churn.push({ company: p, wasAt: m.event + (m.date ? " " + m.date : ""), nowAt: c.event + " " + c.date }); }
+    for (const p of c.exhibitors) { const m = myCo.get(p.toLowerCase()); if (m && m.date && cmp(m.date, c.date) < 0) churn.push({ company: p, wasAt: m.event + (m.date ? " " + m.date : ""), nowAt: c.event + " " + c.date }); }
   }
   // prospects: exhibitors at competing events who never exhibited with this organiser
   const proMap = new Map();

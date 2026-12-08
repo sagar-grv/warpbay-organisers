@@ -31,7 +31,7 @@ export async function POST(req) {
       const key = x.inputUrl + "|" + evName + "|" + (dated[0]?.date || "");
       for (const c of x.exhibitors) prow.push([key, c, "exhibitor", "exhibitor-list", pat]);
     }
-    if (prow.length) await tab.add("App Participants", ["event_key", "company", "role", "source", "at"], prow).catch(e => console.error("participants write failed", e?.message));
+    if (prow.length) await Promise.resolve().then(() => tab.add("App Participants", ["event_key", "company", "role", "source", "at"], prow)).catch(e => console.error("participants write failed", e?.message));
     if (res.length) await logAct(req, { action: "run", area: "scan", target: res.length + " sites", detail: `${res.filter(x => x.status === "ok").length} read ok, ${res.filter(x => x.status !== "ok").length} failed` + (cronRun ? " (automatic run)" : refresh ? " (refresh)" : retry ? " (retry failed)" : rescan ? " (re-check)" : "") + " | " + res.slice(0, 3).map(x => x.inputUrl).join(", ") });
     return Response.json({ scanned: res.length, results: res.map(x => ({ u: x.inputUrl, ok: x.status === "ok", error: x.error || "" })), remaining: oneU ? 0 : refresh ? Math.max(0, staleN - res.length) : rescan ? Math.max(0, stale.size - res.length) : retry ? Math.max(0, failed.size - res.length) : Math.max(0, all.length - done.size - res.length), tm });
   } catch (e) {

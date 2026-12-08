@@ -191,7 +191,7 @@ export default function Page() {
     {undo && <div className="undobar" role="status"><span>{undo.n} deleted (hidden from the app).</span><button className="btn" id="undobtn" onClick={() => undoHide(undo.at)}>Undo</button><button className="btn" onClick={() => setUndo(null)}>{"\u2715"}</button></div>}
     {view === "dupes" && <Duplicates onChanged={() => { since.current = ""; first.current = true; setRows([]); }} />}
     {view === "import" && <Importer onDone={() => setMeta(m => ({ ...m }))} />}
-    {view !== "trends" && view !== "dupes" && view !== "import" && view !== "discover" && view !== "access" && view !== "collections" && view !== "leads" && <>
+    {view !== "trends" && view !== "dupes" && view !== "import" && view !== "discover" && view !== "access" && view !== "collections" && view !== "leads" && view !== "board" && <>
       <div className="hero"><div><h1>Find organisers</h1><p>Organiser websites scanned for contact details and upcoming events. Every field shows where it came from and how sure we are. Blank means no evidence.</p></div>
         <div className="ledger"><div><b>{meta.done}<span style={{ fontSize: 14 }}> / {meta.total}</span></b><span>Scanned</span></div><div><b>{ok.filter(r => r.org === "Yes").length}</b><span>Organisers</span></div><div><b>{ok.filter(r => r.email?.v).length}</b><span>With email</span></div><div><b>{ok.filter(r => r.address?.v).length}</b><span>With address</span></div></div></div>
       <div className="track"><i style={{ width: pct + "%" }} /></div>
