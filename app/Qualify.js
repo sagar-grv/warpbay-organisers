@@ -4,10 +4,13 @@ import { useEffect, useState } from "react";
 // website domain matching and the upcoming-event page. Every verdict shows its reason.
 const TONE = { "Next stage": "g", "Needs review": "f", No: "l" };
 export default function Qualify() {
-  const [d, setD] = useState(null); const [f, setF] = useState(""); const [err, setErr] = useState(""); const [x, setX] = useState("");
+  const [d, setD] = useState(null); const [f, setF] = useState(""); const [err, setErr] = useState(""); const [x, setX] = useState(""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState("");
+  const load = () => fetch("/api/qualify").then(r => r.json()).then(setD).catch(() => setErr("Could not load the report. Try again."));
+  const run = async () => { setBusy(true); setMsg(""); try { const j = await (await fetch("/api/qualify?n=5", { method: "POST" })).json(); setMsg(j.error || `Checked ${j.done}. ${j.remaining} left in the queue.`); await load(); } catch { setMsg("Run failed. Try again."); } setBusy(false); };
   useEffect(() => { fetch("/api/qualify").then(r => r.json()).then(setD).catch(() => setErr("Could not load the report. Try again.")); }, []);
   const rows = (d?.rows || []).filter(r => !f || (f === "Irrelevant" ? r.irrelevant : r.verdict === f && !r.irrelevant));
   return (<div><h1 className="vt">Qualification</h1><p className="vs">The 100 most recently scanned organisers, checked against the Yes and No keyword lists. More No than Yes is No. More Yes goes to the next stage. A tie is marked needs review. Each row shows why.</p>
+    {d && <div className="bar"><button className="btn" disabled={busy || !d.pending} onClick={run}>{busy ? "Checking 5 sites..." : `Qualify next 5 (${d.pending} waiting)`}</button>{msg && <span className="vs" style={{ marginLeft: 10 }}>{msg}</span>}</div>}
     {err && <p className="vs" style={{ color: "var(--lo)" }}>{err}</p>}
     {d && <div className="bar">{[["", "All " + d.rows.length], ...["Next stage", "Needs review", "No", "Irrelevant"].map(k => [k, k + " " + (d.counts[k] || 0)])].map(([k, t]) => <button key={k} className={"btn" + (f === k ? " on" : "")} onClick={() => setF(k)}>{t}</button>)}</div>}
     {d && !d.rows.length && <div className="empty">Nothing qualified yet. Run a scan and the results land here.</div>}
