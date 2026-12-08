@@ -83,9 +83,7 @@ create table if not exists events (
 );
 create table if not exists participants (
   id bigint generated always as identity primary key,
-  event_id bigint references events(id) on delete cascade,
-  company text, role text default 'exhibitor', source text default '', at timestamptz default now(),
-  unique (event_id, company, role)
+  event_key text, company text, role text default 'exhibitor', source text default '', at timestamptz default now()
 );
 create table if not exists alerts (
   id bigint generated always as identity primary key,
