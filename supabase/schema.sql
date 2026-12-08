@@ -96,3 +96,10 @@ create index if not exists edits_url_idx on edits (input_url);
 create index if not exists views_kind_name_idx on views (kind, name);
 create index if not exists events_name_idx on events (name);
 create index if not exists participants_company_idx on participants (company);
+
+-- Keyword qualification (Sagar's ICP flow): one row per scan, newest wins at read time.
+create table if not exists qualify (
+  id bigint generated always as identity primary key,
+  url text, verdict text, why text, yes int, no int, domain text, upcoming text, upcoming_page text, detail text, at timestamptz default now()
+);
+create index if not exists qualify_url_idx on qualify (url);
