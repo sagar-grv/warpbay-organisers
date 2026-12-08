@@ -15,7 +15,9 @@ export async function GET() {
   const name = u => rows.find(r => r.inputUrl === u)?.name || u;
   return Response.json({ groups, merged: live.map(x => ({ ...x, keepName: name(x.keep) })), separate: m.separate.size });
 }
-export async function POST(req) { try { return await post(req); } catch (e) { console.error("DUPES POST", e?.message, e?.stack?.split("\n").slice(0,4).join(" | ")); return Response.json({ error: "Merge failed, nothing was changed. Try again in a minute. (" + String(e?.message || e).slice(0, 120) + ")" }, { status: 500 }); } }
+// Merge/undo writes edits, views and merges in several calls; a queue keeps two of them from interleaving.
+let q = Promise.resolve();
+export async function POST(req) { const run = q.then(() => post(req)); q = run.catch(() => {}); try { return await run; } catch (e) { console.error("DUPES POST", e?.message, e?.stack?.split("\n").slice(0,4).join(" | ")); return Response.json({ error: "Merge failed, nothing was changed. Try again in a minute. (" + String(e?.message || e).slice(0, 120) + ")" }, { status: 500 }); } }
 async function post(req) {
   const b = await req.json().catch(() => ({})); const at = new Date().toISOString(); const s = v => String(v ?? "").slice(0, 300);
   if (b.action === "separate") { const us = (Array.isArray(b.urls) ? b.urls : []).slice(0, 12).map(s); if (us.length < 2) return Response.json({ error: "bad request" }, { status: 400 }); await tab.add("App Merges", MH, us.map(u => [u, "", "", at, "separate"])); bustMerges(); return Response.json({ ok: true }); }

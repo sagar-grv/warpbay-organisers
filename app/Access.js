@@ -3,14 +3,16 @@ import { useEffect, useState } from "react";
 const ACT_CLR = { create: "#157347", update: "#1d4ed8", delete: "#b42318", restore: "#7c3aed", "sign-in": "#475467", "sign-out": "#475467", "sign-in denied": "#b42318", export: "#92400e", run: "#475467", ask: "#475467" };
 function Activity() {
   const [d, setD] = useState(null); const [u, setU] = useState(""); const [ac, setAc] = useState(""); const [ar, setAr] = useState(""); const [q, setQ] = useState(""); const [win, setWin] = useState("7"); const [lim, setLim] = useState(100); const [busy, setBusy] = useState(false);
-  const load = async () => { setBusy(true); try { setD(await (await fetch("/api/activity")).json()); } catch {} setBusy(false); };
+  const [err, setErr] = useState("");
+  const load = async () => { setBusy(true); setErr(""); try { const r = await fetch("/api/activity"); if (!r.ok) throw new Error(); setD(await r.json()); } catch { setErr("Could not load the activity log. "); } setBusy(false); };
   useEffect(() => { load(); const t = setInterval(() => { if (!document.hidden) load(); }, 60000); return () => clearInterval(t); }, []);
   const items = d?.items || []; const uniq = k => [...new Set(items.map(x => x[k]).filter(Boolean))].sort();
   const cut = win === "all" ? 0 : Date.now() - +win * 864e5; const qq = q.toLowerCase();
   const f = items.filter(x => (!u || x.user === u) && (!ac || x.action === ac) && (!ar || x.area === ar) && (!cut || Date.parse(x.at) >= cut) && (!qq || (x.target + " " + x.detail + " " + x.user).toLowerCase().includes(qq)));
-  const csv = () => { const e = v => '"' + String(v ?? "").replace(/"/g, '""') + '"'; const t = [["time", "user", "role", "action", "area", "target", "detail"].join(","), ...f.map(x => [x.at, x.user, x.role, x.action, x.area, x.target, x.detail].map(e).join(","))].join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t], { type: "text/csv" })); a.download = "warpbay-activity.csv"; a.click(); };
+  const fx = v => { v = String(v ?? ""); return /^[=+\-@\t]/.test(v) ? "'" + v : v; };
+  const csv = () => { const e = v => '"' + fx(v).replace(/"/g, '""') + '"'; const t = [["time", "user", "role", "action", "area", "target", "detail"].join(","), ...f.map(x => [x.at, x.user, x.role, x.action, x.area, x.target, x.detail].map(e).join(","))].join("\n"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([t], { type: "text/csv" })); a.download = "warpbay-activity.csv"; a.click(); };
   const when = s => { const t = new Date(s); return isNaN(t) ? s : t.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" }); };
-  if (!d) return <div className="card actc"><h3>Activity log</h3><p className="vs">Loading...</p></div>;
+  if (!d) return <div className="card actc"><h3>Activity log</h3><p className="vs">{err || "Loading..."}{err && <button className="btn" onClick={load} disabled={busy}>Retry</button>}</p></div>;
   if (d.error) return null;
   return (<div className="card actc" id="activity"><div className="acth"><div><h3 style={{ margin: 0 }}>Activity log</h3><p className="vs" style={{ margin: "4px 0 0" }}>Who did what in the app, on which data. Stored in the App Activity tab of the sheet. {d.total} events in total. Page views and searches are not logged.</p></div><span className="acta"><button className="btn" onClick={load} disabled={busy}>{busy ? "Refreshing..." : "Refresh"}</button><button className="btn" id="actcsv" onClick={csv}>Download CSV</button></span></div>
     <div className="actf"><select className="inp" id="actuser" value={u} onChange={e => { setU(e.target.value); setLim(100); }}><option value="">All users</option>{uniq("user").map(x => <option key={x}>{x}</option>)}</select>

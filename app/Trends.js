@@ -14,6 +14,7 @@ export function parseStart(t) {
   return day >= 1 && day <= 31 ? new Date(year, mo, day) : null;
 }
 const pct = (n, d) => d ? Math.round(n / d * 100) : 0;
+const K = ({ v, l, s }) => <div className="kpi"><b>{v}</b><span>{l}</span>{s && <small>{s}</small>}</div>;
 const C = { Yes: "var(--hi)", Maybe: "var(--mid)", No: "var(--lo)" };
 function Area({ data, onPick }) {
   const W = 760, H = 220, P = { l: 30, r: 16, t: 28, b: 34 }; const mx = Math.max(1, ...data.map(d => d[1])); const n = data.length;
@@ -54,7 +55,6 @@ export default function Trends({ rows, go, open }) {
     const ent = o => Object.entries(o).sort((a, b) => b[1] - a[1]);
     return { n: rs.length, ev, evDated, evUp, em, ph, ad, evr, full, avg: rs.length ? Math.round(sum / rs.length) : 0, w7, fresh: Object.entries(fresh), fit: Object.entries(fitc), cat: ent(catc), cty: ent(cty).slice(0, 8), cit: ent(cit).slice(0, 8), ty: ent(ty), sc, mon: Object.entries(mon).sort((a, b) => a[0].localeCompare(b[0])).slice(0, 36), top: [...rs].sort((a, b) => (b.overall || 0) - (a.overall || 0)).slice(0, 10), up: up.sort((a, b) => a.d - b.d).slice(0, 8) };
   }, [rs, grain]);
-  const K = ({ v, l, s }) => <div className="kpi"><b>{v}</b><span>{l}</span>{s && <small>{s}</small>}</div>;
   const fmt = d => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
   return (<div id="trendsp"><h1 className="vt">Trends</h1><p className="vs">Live numbers from your scanned organisers. Filters apply to every chart. Click a bar, slice or row to open the matching organisers in Research.</p>
     <div className="bar tflt" style={{ margin: "0 0 16px", flexWrap: "wrap", gap: 10 }}><span style={{ color: "var(--mute)", fontSize: 13 }}>Filter</span>

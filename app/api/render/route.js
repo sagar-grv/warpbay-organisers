@@ -21,7 +21,16 @@ export async function POST(req) {
       if (x.status === "ok") x.ai = (x.ai || "") + "+js"; else { x.ai = "js-failed"; x.error = "tried browser: " + (x.error || "failed"); }
       res.push(x);
     }
-    const prevOk = new Set(rows.filter(r => r.status === "ok").map(r => r.inputUrl)); await upsertRows(res.filter(x => x.status === "ok" || !prevOk.has(x.inputUrl)));
+    // A good row that fails in the browser keeps its old data, but the "js-failed" marker is saved so it is not retried forever.
+    const prevBy = new Map(rows.map(r => [r.inputUrl, r]));
+    const up = res.map(x => {
+      if (x.status === "ok") return x;
+      const p = prevBy.get(x.inputUrl);
+      if (!p || p.status !== "ok") return x;
+      const ai = String(p.ai || "");
+      return { ...p, ai: ai.includes("js") ? ai : (ai ? ai + "+js-failed" : "js-failed") };
+    });
+    await upsertRows(up);
     return Response.json({ scanned: res.length, remaining: Math.max(0, todo.length - res.length), got: res.map(x => x.status + ":" + (x.overall || 0)), ms: Date.now() - t0 });
   } catch (e) { return Response.json({ error: String(e.message || e).slice(0, 300) }, { status: 500 }); }
   finally { await browser?.close().catch(() => {}); }

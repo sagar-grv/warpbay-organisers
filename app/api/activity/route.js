@@ -12,6 +12,6 @@ export async function GET(req) {
 }
 export async function POST(req) {
   const w = await whoami(req); if (!w) return Response.json({ error: "login required" }, { status: 401 });
-  const b = await req.json().catch(() => ({})); if (b.action !== "export") return Response.json({ error: "bad request" }, { status: 400 });
+  const b = await req.json().catch(() => ({})); if (!b || b.action !== "export") return Response.json({ error: "bad request" }, { status: 400 });
   await logAct(req, { action: "export", area: "export", target: String(b.target || "").slice(0, 60), detail: String(b.detail || "").slice(0, 200) }); return Response.json({ ok: true });
 }
