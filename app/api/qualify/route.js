@@ -7,12 +7,13 @@ export const maxDuration = 60;
 // Qualification queue: takes the next N already-scanned organisers that have no qualification yet, re-reads each site and
 // writes ONLY to the qualify tab. Organiser rows are never changed. Safe to press repeatedly.
 export async function POST(req) {
-  const n = Math.min(8, +(new URL(req.url).searchParams.get("n") || 5));
+  const sp = new URL(req.url).searchParams; const n = Math.min(8, +(sp.get("n") || 5)); const slot = Math.max(0, Math.min(19, +(sp.get("slot") || 0)));
   try {
     const [raw, q] = await Promise.all([readRows(), Promise.resolve().then(() => tab.read("App Qualify", QH)).catch(() => [])]);
     const have = new Set(q.map(a => a[0]));
     const todo = raw.filter(r => r.status === "ok" && !have.has(r.inputUrl));
-    const batch = todo.slice(0, n);
+    // A batch of 50 is sent as 10 parallel calls of 5. Each call takes its own slice (slot) of the waiting list so none overlap.
+    const batch = todo.slice(slot * n, slot * n + n);
     const res = await Promise.all(batch.map(r => Promise.race([scanOne(r.inputUrl, { exhibitors: false }), new Promise(x => setTimeout(() => x({ status: "failed" }), 40000))]).catch(() => ({ status: "failed" })).then(x => ({ u: r.inputUrl, x }))));
     const at = new Date().toISOString();
     // A site that cannot be read gets a "Needs review" row so the queue moves on instead of retrying forever.
