@@ -1,0 +1,10 @@
+language: en-US
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+  path_filters:
+    - "!package-lock.json"
+    - "!**/icon.svg"
+chat:
+  auto_reply: true
