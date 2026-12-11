@@ -112,3 +112,12 @@ create table if not exists users (
   "by" text,
   at timestamptz not null default now()
 );
+
+-- Geocoded addresses for the map view (App Geo tab).
+create table if not exists geo (
+  id bigserial primary key,
+  address text not null,
+  lat text, lon text, precision text,
+  at timestamptz not null default now()
+);
+create unique index if not exists geo_address_idx on geo (address);
