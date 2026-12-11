@@ -10,7 +10,7 @@ const nom = async q => { const r = await fetch("https://nominatim.openstreetmap.
 // Geocodes up to 40 not-yet-cached addresses per call (1 request per second, OpenStreetMap Nominatim usage policy). Results are cached in tab App Geo.
 export async function POST(req) {
   const b = await req.json().catch(() => ({})); const have = await get(); const t0 = Date.now(); const out = [];
-  const todo = [...new Set((b.addresses || []).map(a => String(a).slice(0, 300)))].filter(a => a && !(a in have)).slice(0, 40);
+  const todo = [...new Set((b.addresses || []).map(a => String(a).slice(0, 300)))].filter(a => a && !(a in have)).slice(0, 10);
   for (const a of todo) {
     if (Date.now() - t0 > 45000) break;
     let hit = null, prec = "";

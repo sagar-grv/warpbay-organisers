@@ -9,7 +9,13 @@ const OH = ["url", "stage", "at", "note", "by"];
 const STAGES = ["contacted", "replied"];
 // The lead pipeline. New = AI suggestions or scanned, not yet qualified. Scanning = added, not yet read.
 // Qualified = scanned organiser. Contacted/Replied = outreach stages, stored in the App Outreach tab (latest per url wins).
-export async function GET() {
+let built = { t: 0, body: "", etag: "" };
+export async function GET(req) {
+  const inm = req?.headers?.get ? req.headers.get("if-none-match") : null;
+  if (built.body && Date.now() - built.t < 20000) {
+    if (inm && inm === built.etag) return new Response(null, { status: 304, headers: { etag: built.etag } });
+    return new Response(built.body, { headers: { "content-type": "application/json", etag: built.etag, "cache-control": "private, max-age=0, must-revalidate" } });
+  }
   const icp = await getIcp();
   const [raw, urls, discRaw, outRaw, ed, kw] = await Promise.all([readRows(), inputUrls(), tab.read("App Discovery", DH), tab.read("App Outreach", OH), readEdits(), getKeywords().catch(() => null)]);
   const K = kw || (await import("../../../lib/derive.js")).DEFAULT_KW;
@@ -46,7 +52,9 @@ export async function GET() {
   const scanning = urls.filter(u => !byUrl.has(u)).map(u => ({ url: u, name: u.replace(/^https?:\/\//, ""), stage: "scanning", score: null, reasons: ["Added to the scan list"], missing: [], email: "", phone: "", events: [], note: "" }));
   const fresh = discRaw.map(([url, name, topic, status, , at]) => ({ url, name, topic, status, at })).filter(d => d.status === "candidate" && !byUrl.has(d.url))
     .map(d => ({ url: d.url, name: d.name || d.url.replace(/^https?:\/\//, ""), topic: d.topic || "", stage: "new", score: null, reasons: d.topic ? ["Suggested by AI search: " + d.topic] : [], missing: [], email: "", phone: "", events: [], note: "", at: d.at }));
-  return Response.json({ icp, stages: ["new", "scanning", "qualified", "contacted", "replied"], leads: [...dedup, ...scanning, ...fresh] });
+  const body = JSON.stringify({ icp, stages: ["new", "scanning", "qualified", "contacted", "replied"], leads: [...dedup, ...scanning, ...fresh] });
+  built = { t: Date.now(), body, etag: '"' + body.length.toString(16) + "-" + String(Date.now()).slice(-6) + '"' };
+  return new Response(built.body, { headers: { "content-type": "application/json", etag: built.etag, "cache-control": "private, max-age=0, must-revalidate" } });
 }
 export async function POST(req) {
   const b = await req.json().catch(() => ({}));
