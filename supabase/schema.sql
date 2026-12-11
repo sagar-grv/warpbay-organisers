@@ -103,3 +103,12 @@ create table if not exists qualify (
   url text, verdict text, why text, yes int, no int, domain text, upcoming text, upcoming_page text, detail text, at timestamptz default now()
 );
 create index if not exists qualify_url_idx on qualify (url);
+
+-- Access list: who is allowed to sign in with Google. Mirrors the App Users sheet tab.
+create table if not exists users (
+  id bigserial primary key,
+  email text not null,
+  action text not null default 'add',
+  "by" text,
+  at timestamptz not null default now()
+);
