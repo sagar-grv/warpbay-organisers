@@ -1,6 +1,7 @@
 import { logAct } from "../../../lib/activity.js";
 import { scanOne } from "../../../lib/scrape.js";
 import { readRawRows, readEdits, applyEdits, upsertRows } from "../../../lib/store.js";
+import { inFunction, queueScan, queuedBody } from "../../../lib/runner.js";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const guard = (u, o) => Promise.race([scanOne(u, { deep: true, ...o }), new Promise(r => setTimeout(() => r({ url: u, status: "failed", error: "timeout" }), 45000))]).catch(e => ({ url: u, status: "failed", error: String(e.message || e).slice(0, 80) }));
@@ -8,6 +9,9 @@ const needs = r => r.status === "ok" && (!r.email?.v || !r.address?.v || !r.phon
 // Auto-pilot "fill the gaps": follows connected pages of organisers that have a missing field and fills ONLY empty fields.
 // It never overwrites a value that is already there, and a failed attempt changes nothing except the "deep" marker.
 export async function POST(req) {
+  // Scraping and headless Chrome do not run inside a Vercel function (fair-use rule);
+  // in production the work is handed to the GitHub Actions runner that owns the crawler.
+  if (!inFunction()) { const q = await queueScan({ batch: 2, why: "enrich" }); return Response.json(queuedBody(q)); }
   try {
     const sp = new URL(req.url).searchParams; const n = Math.min(8, +(sp.get("n") || 4));
     // Decide what needs filling from the edited view, but always write back the raw row so merged/edited data is never persisted by auto-pilot.

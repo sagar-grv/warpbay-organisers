@@ -1,11 +1,15 @@
 import { logAct } from "../../../lib/activity.js";
 import { scanOne } from "../../../lib/scrape.js";
 import { readRows, upsertRows, inputUrls, addHistory, getSchedule, DAYS, tab } from "../../../lib/store.js";
+import { inFunction, queueScan, queuedBody } from "../../../lib/runner.js";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const guard = u => Promise.race([scanOne(u), new Promise(r => setTimeout(() => r({ url: u, status: "failed", error: "timeout" }), 45000))]).catch(e => ({ url: u, status: "failed", error: String(e.message || e).slice(0, 80) }));
 // Scans the next small batch of unscanned URLs. Called by the Scan button and by the daily cron.
 export async function POST(req) {
+  // Scraping and headless Chrome do not run inside a Vercel function (fair-use rule);
+  // in production the work is handed to the GitHub Actions runner that owns the crawler.
+  if (!inFunction()) { const q = await queueScan({ batch: 2, why: "scan" }); return Response.json(queuedBody(q)); }
   const t0 = Date.now(), tm = {}; const n = +(new URL(req.url).searchParams.get("n") || 6);
   try {
     const done = new Set((await readRows()).map(r => r.inputUrl)); tm.read = Date.now() - t0;

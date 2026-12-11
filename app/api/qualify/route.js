@@ -3,10 +3,14 @@ export const dynamic = "force-dynamic";
 const QH = ["url", "verdict", "why", "yes", "no", "domain", "upcoming", "upcoming_page", "detail", "at"];
 // Latest qualification per organiser, newest 100 (the PDF's "validate the 100 most recently scraped" step).
 import { scanOne } from "../../../lib/scrape.js";
+import { inFunction, queueScan, queuedBody } from "../../../lib/runner.js";
 export const maxDuration = 60;
 // Qualification queue: takes the next N already-scanned organisers that have no qualification yet, re-reads each site and
 // writes ONLY to the qualify tab. Organiser rows are never changed. Safe to press repeatedly.
 export async function POST(req) {
+  // Scraping and headless Chrome do not run inside a Vercel function (fair-use rule);
+  // in production the work is handed to the GitHub Actions runner that owns the crawler.
+  if (!inFunction()) { const q = await queueScan({ batch: 2, why: "qualify" }); return Response.json(queuedBody(q)); }
   const sp = new URL(req.url).searchParams; const n = Math.min(8, +(sp.get("n") || 5)); const slot = Math.max(0, Math.min(19, +(sp.get("slot") || 0)));
   try {
     const [raw, q] = await Promise.all([readRows(), Promise.resolve().then(() => tab.read("App Qualify", QH)).catch(() => [])]);

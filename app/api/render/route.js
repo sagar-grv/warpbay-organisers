@@ -1,11 +1,15 @@
 import { scanOne } from "../../../lib/scrape.js";
 import { openBrowser, renderGet } from "../../../lib/render.js";
 import { readRows, upsertRows, inputUrls } from "../../../lib/store.js";
+import { inFunction, queueScan, queuedBody } from "../../../lib/runner.js";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const SKIP = /ENOTFOUND|HTTP 40[134]|HTTP 410|robots/i;
 // Re-tries sites that failed or came back empty, using a real headless browser. Skips dead domains, blocked (401/403) and robots-disallowed sites.
 export async function POST(req) {
+  // Scraping and headless Chrome do not run inside a Vercel function (fair-use rule);
+  // in production the work is handed to the GitHub Actions runner that owns the crawler.
+  if (!inFunction()) { const q = await queueScan({ batch: 2, why: "render" }); return Response.json(queuedBody(q)); }
   const n = +(new URL(req.url).searchParams.get("n") || 3); const t0 = Date.now();
   let browser;
   try {
