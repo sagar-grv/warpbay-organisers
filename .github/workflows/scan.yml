@@ -1,0 +1,38 @@
+name: scan
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: "How many queued URLs to scan this run"
+        required: false
+        default: "5"
+      depth:
+        description: "Crawl depth (1 = home page only)"
+        required: false
+        default: "1"
+
+concurrency:
+  group: scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --omit=dev || npm install --omit=dev
+      - name: Scan a batch
+        env:
+          STORAGE: supabase
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          BATCH: ${{ github.event.inputs.batch || '5' }}
+          DEPTH: ${{ github.event.inputs.depth || '1' }}
+        run: node scripts/scan-runner.mjs
