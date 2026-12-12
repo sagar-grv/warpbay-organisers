@@ -12,6 +12,9 @@ const DEPTH = Math.max(1, Math.min(3, +(process.env.DEPTH || 1)));
 const RUN_MS = Math.max(1, Math.min(40, +(process.env.RUN_MINUTES || 38))) * 60000;
 const SITE_MS = 45000;
 const now = () => new Date().toISOString();
+// Postgres returns a timestamptz as "2026-12-12T20:18:16.477+00:00" while we write "...Z", so the
+// claim is checked by parsed time, never by string equality.
+const sameClaim = (a, b) => Date.parse(a) === Date.parse(b);
 const parse = s => { try { return JSON.parse(s || "{}"); } catch { return {}; } };
 
 // One URL, one task, with the same 45 second cap the app used in a function.
@@ -55,7 +58,7 @@ async function runJob(id) {
     await tab.add("App JobTasks", TH, todo.map(r => [id, r.url, "running", r.attempts, "", "", at]));
     const after = await readJob(id);
     const newest = new Map((after?.rows || []).map(r => [r.url, r]));
-    const batch = todo.filter(r => { const n = newest.get(r.url); return n && n.status === "running" && n.at === at; });
+    const batch = todo.filter(r => { const n = newest.get(r.url); return n && n.status === "running" && sameClaim(n.at, at); });
     if (!batch.length) { console.log("another worker claimed this batch; looking again"); continue; }
     const out = [];
     for (const r of batch) {
