@@ -1,4 +1,6 @@
 import { tab } from "../../../lib/store.js";
+import { guard } from "../../../lib/mutate.js";
+import { logAct } from "../../../lib/activity.js";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const H = ["address", "lat", "lon", "precision", "at"];
@@ -9,6 +11,7 @@ export async function GET() { const geo = await get().catch(() => ({})); return 
 const nom = async q => { const r = await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + encodeURIComponent(q), { headers: { "User-Agent": "WarpBay-organiser-tool/1.0 (internship project)" } }); if (!r.ok) throw new Error("geocoder " + r.status); const j = await r.json(); return j[0] ? [+j[0].lat, +j[0].lon] : null; };
 // Geocodes up to 40 not-yet-cached addresses per call (1 request per second, OpenStreetMap Nominatim usage policy). Results are cached in tab App Geo.
 export async function POST(req) {
+  const bad = await guard(req); if (bad) return bad;
   const b = await req.json().catch(() => ({})); const have = await get(); const t0 = Date.now(); const out = [];
   const todo = [...new Set((b.addresses || []).map(a => String(a).slice(0, 300)))].filter(a => a && !(a in have)).slice(0, 10);
   for (const a of todo) {
@@ -19,5 +22,6 @@ export async function POST(req) {
     await new Promise(r => setTimeout(r, 1100));
   }
   await tab.add("App Geo", H, out).catch(() => {});
+  if (out.length) await logAct(req, { action: "update", area: "map", target: "geocode cache", detail: out.length + " addresses geocoded" });
   return Response.json({ done: out.length, remaining: Math.max(0, [...new Set((b.addresses || []))].filter(a => a && !(a in have)).length - out.length) });
 }

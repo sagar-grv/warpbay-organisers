@@ -4,10 +4,13 @@ const QH = ["url", "verdict", "why", "yes", "no", "domain", "upcoming", "upcomin
 // Latest qualification per organiser, newest 100 (the PDF's "validate the 100 most recently scraped" step).
 import { scanOne } from "../../../lib/scrape.js";
 import { inFunction, queueScan, queuedBody } from "../../../lib/runner.js";
+import { guard } from "../../../lib/mutate.js";
+import { logAct } from "../../../lib/activity.js";
 export const maxDuration = 60;
 // Qualification queue: takes the next N already-scanned organisers that have no qualification yet, re-reads each site and
 // writes ONLY to the qualify tab. Organiser rows are never changed. Safe to press repeatedly.
 export async function POST(req) {
+  const bad = await guard(req); if (bad) return bad;
   // Scraping and headless Chrome do not run inside a Vercel function (fair-use rule);
   // in production the work is handed to the GitHub Actions runner that owns the crawler.
   if (!inFunction()) { const q = await queueScan({ batch: 2, why: "qualify" }); return Response.json(queuedBody(q)); }
@@ -23,6 +26,7 @@ export async function POST(req) {
     // A site that cannot be read gets a "Needs review" row so the queue moves on instead of retrying forever.
     const rows = res.map(({ u, x }) => { const z = x.qual; return z ? [u, z.verdict, z.why, z.yes, z.no, z.domain.label, z.upcomingEvent ? "yes" : "no", z.upcomingPage || "", JSON.stringify({ yesHits: z.yesHits, noHits: z.noHits, pages: z.pages, eventPages: z.eventPages, events: z.events, domain: z.domain, score: z.score, scoreParts: z.scoreParts, irrelevant: z.irrelevant, similar: z.similar, meta: z.meta, pageEvents: z.pageEvents, boothShows: z.boothShows, crawl: x.crawl }).slice(0, 40000), at] : [u, "Needs review", "Site could not be read this time", 0, 0, "No footer email found", "no", "", "{}", at]; });
     if (rows.length) await tab.add("App Qualify", QH, rows);
+    if (rows.length) await logAct(req, { action: "run", area: "qualify", target: rows.length + " sites", detail: "qualification queue, " + rows.filter(r => r[1] !== "Needs review").length + " qualified" });
     return Response.json({ done: rows.length, remaining: Math.max(0, todo.length - rows.length), total: raw.filter(r => r.status === "ok").length });
   } catch (e) { return Response.json({ error: "Qualification run failed. Try again." }, { status: 500 }); }
 }

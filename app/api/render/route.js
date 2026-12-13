@@ -2,11 +2,14 @@ import { scanOne } from "../../../lib/scrape.js";
 import { openBrowser, renderGet } from "../../../lib/render.js";
 import { readRows, upsertRows, inputUrls } from "../../../lib/store.js";
 import { inFunction, queueScan, queuedBody } from "../../../lib/runner.js";
+import { guard } from "../../../lib/mutate.js";
+import { logAct } from "../../../lib/activity.js";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const SKIP = /ENOTFOUND|HTTP 40[134]|HTTP 410|robots/i;
 // Re-tries sites that failed or came back empty, using a real headless browser. Skips dead domains, blocked (401/403) and robots-disallowed sites.
 export async function POST(req) {
+  const bad = await guard(req); if (bad) return bad;
   // Scraping and headless Chrome do not run inside a Vercel function (fair-use rule);
   // in production the work is handed to the GitHub Actions runner that owns the crawler.
   if (!inFunction()) { const q = await queueScan({ batch: 2, why: "render" }); return Response.json(queuedBody(q)); }
@@ -35,6 +38,7 @@ export async function POST(req) {
       return { ...p, ai: ai.includes("js") ? ai : (ai ? ai + "+js-failed" : "js-failed") };
     });
     await upsertRows(up);
+    if (res.length) await logAct(req, { action: "run", area: "render", target: res.length + " sites", detail: "browser retry, " + res.filter(x => x.status === "ok").length + " read ok" });
     return Response.json({ scanned: res.length, remaining: Math.max(0, todo.length - res.length), got: res.map(x => x.status + ":" + (x.overall || 0)), ms: Date.now() - t0 });
   } catch (e) { return Response.json({ error: String(e.message || e).slice(0, 300) }, { status: 500 }); }
   finally { await browser?.close().catch(() => {}); }
