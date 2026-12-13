@@ -25,7 +25,7 @@ export async function POST(req) {
   const sp = new URL(req.url).searchParams; const b = await req.json().catch(() => ({}));
   try {
     if (sp.get("hide")) { const ok = await hideJob(sp.get("hide")); if (ok) await logAct(req, { action: "hide", area: "job", target: sp.get("hide"), detail: "hidden from list, data kept" }); return ok ? Response.json({ hidden: true }) : fail("Job not found", 404); }
-    if (sp.get("run") && !inFunction()) { const q = await queueScan({ batch: 2, why: "job run" }); return Response.json(queuedBody(q)); }
+    if (sp.get("run") && !inFunction()) { const jobId = sp.get("run"); const q = await queueScan({ batch: 2, why: "job run", jobId }); return Response.json(queuedBody(q, { jobId })); }
     if (sp.get("run")) return Response.json(await runSlice(sp.get("run"), { n: Math.min(5, +sp.get("n") || 5), slot: Math.max(0, Math.min(19, +sp.get("slot") || 0)) }));
     const list = Array.isArray(b.urls) ? b.urls : []; if (list.length > 500) return fail("Send up to 500 websites per request.");
     const { urls, bad, dup } = normalize(list);
