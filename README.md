@@ -65,6 +65,20 @@ These are the numbers as measured, not a claim:
 
 Both are work in progress. The rule lives in `lib/qualify.js` and `lib/decide.js`; the keyword lists are `lib/keywords.json` and the reference organisers are `lib/marked.json`.
 
+## Upcoming changes
+
+From his own architecture brief ("WarpBay New Architecture and Agent Instructions", 13 December), in his order. Each step is one pull request, tested before it goes live. Steps 1 and 2 are shipped; the rest have not been started.
+
+1. **Make jobs run correctly.** Shipped (PR #11). The runner takes a job id, claims that job's queued URLs and writes each URL's state back; a task stuck in "running" for more than ten minutes returns to queued.
+2. **Fix security.** Shipped (PR #12). The allow-list is checked on every request, one session lifetime is defined in one place, the shared password is limited to one emergency admin, and every mutating endpoint goes through one helper that checks CSRF and writes the activity log. Exported values that start with `=`, `+`, `-` or `@` are prefixed so a spreadsheet cannot run them.
+3. **Store crawled pages.** A `pages` table (url, depth, text, text_hash, status, error_class, fetched_at), with the crawler fetching and storing only and never deciding. Failures carry a cause class (dns, tls, timeout, bot_block, not_found, server_error, robots, empty), each with its own retry rule, and the fetch ladder runs cheapest first. Done when a rule change can be re-evaluated from stored pages without a new crawl.
+4. **One verdict function.** One pure `classify(facts, ruleset)`, and no other code may write the verdict: `lib/derive.js` and `lib/store.js` stop changing the organiser field. Output becomes organiser, not_organiser, review or unreadable, decided by role rather than by counting words, with booth and stand builders, wedding planners, venues, media houses, agencies and software vendors excluded.
+5. **Real queue.** `jobs` and `job_urls` tables, work claimed in one statement with `FOR UPDATE SKIP LOCKED`, unique on (job_id, url). Scan, retry, gap fill and the daily autopilot all become job types.
+6. **Paged reads.** A `row_view` view joining the organiser, the latest human decision and the latest verdict; `/api/rows` returns 30 rows a request with filtering, sorting and counts done in the database, instead of re-deriving the whole dataset on every load.
+7. **Clear user interface.** Four screens only: Jobs, Organisers, Review, Leads, with Duplicates and Trends under an Advanced menu. One status bar per job with an estimated time left, Failed grouped by error class with its own download, and a one-line reason next to every verdict. No change to colours or visual style.
+8. **Quality gate.** An `eval_set` built from his marked organisers, negative examples and the IEIA list, one command that prints precision, recall and the missed names, and a pull request check that fails if either number drops.
+9. **One-time cleanup, only after his approval in writing.** Mark the stuck "running" tasks abandoned, re-run the verdict on rows that have stored evidence, and keep the verdicts made under the old rule as a labelled historical run.
+
 ## Not built yet
 
 - Automated outreach email. The pipeline tracks stages; it does not send.
