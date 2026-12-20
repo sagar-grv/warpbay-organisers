@@ -1,4 +1,4 @@
-import { signGoogle, SESSION_HOURS } from "../../../../lib/session.js";
+import { signGoogle, SESSION_SECONDS } from "../../../../lib/session.js";
 import { logAct } from "../../../../lib/activity.js";
 import { allowedEmails } from "../../../../lib/users.js";
 export const dynamic = "force-dynamic";
@@ -14,6 +14,6 @@ export async function GET(req) {
   const email = String(p.email).toLowerCase(); const ok = await allowedEmails();
   if (!ok.has(email)) { await logAct(req, { who: { user: email, role: "" }, action: "sign-in denied", area: "access", target: email, detail: "Google account is not on the allowed list" }); return back(o, "denied"); }
   await logAct(req, { who: { user: email, role: "" }, action: "sign-in", area: "access", target: email, detail: "signed in with Google" });
-  const h = new Headers({ Location: o + "/" }); h.append("Set-Cookie", `wb_session=${await signGoogle(email)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_HOURS * 3600}`); h.append("Set-Cookie", "wb_state=; Path=/; Max-Age=0");
+  const h = new Headers({ Location: o + "/" }); h.append("Set-Cookie", `wb_session=${await signGoogle(email)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_SECONDS}`); h.append("Set-Cookie", "wb_state=; Path=/; Max-Age=0");
   return new Response(null, { status: 302, headers: h });
 }
