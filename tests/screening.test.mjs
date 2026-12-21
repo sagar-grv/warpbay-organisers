@@ -168,3 +168,16 @@ test("DNS64 answers allow matching public IPv4 and keep private or unsupported a
   assert.throws(()=>publicDnsRecords([v6("64:ff9b::a00:1"),v4("10.0.0.1")]),/Blocked address/);
   assert.throws(()=>publicDnsRecords([publicAddress,v6("::ffff:127.0.0.1")]),/Blocked address/);
 });
+
+test("a branded event homepage can explicitly identify itself as the host",async()=>{
+  const home=pageEvidence(make(site,"<title>Example Events | Technology Conference</title><body>Thanks for the fantastic event hosted by Example Events. We learned a lot.</body>"));
+  const result=await evaluateEvidence([home],{mode:"rules"});
+  assert.equal(result.organizer,true);
+  assert.equal(result.fields.organiser,"Example Events");
+  assert.equal(result.fieldSources.organiser,site);
+  assert.equal(result.fields.event_category,"Conference");
+  const other=pageEvidence(make(site,"<title>Example Events | Technology Conference</title><body>The event hosted by Another Organisation was excellent.</body>"));
+  assert.equal((await evaluateEvidence([other],{mode:"rules"})).organizer,null);
+  const report=pageEvidence(make(site,"<title>Media Outlet | Technology Conference</title><body>At the event hosted by Another Organisation, Media Outlet provided coverage.</body>"));
+  assert.equal((await evaluateEvidence([report],{mode:"rules"})).organizer,null);
+});
