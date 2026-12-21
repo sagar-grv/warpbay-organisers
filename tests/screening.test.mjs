@@ -1,0 +1,115 @@
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {normalize,exportRows} from "../lib/screen-shared.js";
+import {classifyRole,decide} from "../lib/decide.js";
+import {pageEvidence,combineEvidence,eventCategory} from "../lib/evidence.js";
+import {jobScan,evaluateEvidence} from "../lib/jobscan.js";
+import {openQueue} from "../lib/screen-queue.js";
+import {volumeScore} from "../lib/qualify.js";
+import * as XLSX from "xlsx";
+import {readFileSync,existsSync,mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+const site="https://organiser.test/";
+const org={ "@type":"Organization",name:"Example Org",url:site,email:"hello@organiser.test",telephone:"+91 1234567890",address:{streetAddress:"123 Main road",addressLocality:"Mumbai",addressRegion:"Maharashtra",addressCountry:"India"} };
+const event=(name,startDate)=>({"@type":"Event",name,startDate,organizer:{name:"Example Org",url:site},location:{name:"Grand Hotel",address:{addressLocality:"Delhi"}}});
+const html=`<title>Example Org</title><script type="application/ld+json">${JSON.stringify({"@graph":[org,event("CIO Summit & Awards","2099-11-10"),event("India Trade Show","2099-12-10"),{...event("Others Expo","2099-12-20"),organizer:{name:"Different company",url:"https://different.test"}}]})}</script><body>We organise conferences and trade shows. Venue: Expo Centre. <a href="/contact">Contact</a><a href="https://thirdparty.test/event">Linked event</a></body>`;
+const make=(url,html)=>({url,html,ok:true,code:200});
+test("normalization deduplicates whole upload by domain, rejects invalid and credential URL",()=>{
+  const r=normalize(["organiser.test","https://www.organiser.test/path?x=4","http://another.test","http://127.0.0.1","https://a:b@site.test","bad"]);
+  assert.equal(r.urls.length,2);assert.equal(r.dup,1);assert.equal(r.bad,3);
+});
+test("role uses explicit evidence, keeps venue mentions and conflicting roles separate",()=>{
+  assert.equal(classifyRole([{url:site,text:"We organise conferences at the exhibition centre"}]).organizer,true);
+  assert.equal(classifyRole([{url:site,text:"We provide event software and event rentals"}]).organizer,false);
+  assert.equal(classifyRole([{url:site,text:"Venue: Grand Hotel. Sponsors and exhibitors"}]).organizer,null);
+  assert.equal(classifyRole([{url:site,text:"We organise conferences. We provide event software"}]).organizer,null);
+  assert.equal(classifyRole([{external:true,url:site,text:"We run exhibitions"}]).organizer,null);
+});
+test("categories preserve awards and all explicitly identified event types",()=>{
+  assert.deepEqual(eventCategory("CIO Select Awards"),["Awards Event"]);
+  assert.deepEqual(eventCategory("CIO Summit & Awards"),["Summit","Awards Event"]);
+});
+test("structured factual fields, contact domain, multiple owned events, office/event location",()=>{
+  const p=pageEvidence(make(site,html));
+  const r=combineEvidence([p]);
+  assert.equal(r.fields.company,"Example Org");assert.equal(r.fields.email,"hello@organiser.test");assert.equal(r.fields.phone,"+91 1234567890");assert.equal(r.fields.city,"Mumbai");
+  assert.equal(r.events.length,2);assert.equal(r.events[0].eventCity,"Delhi");assert.equal(r.fields.organiser,"Example Org");
+  assert.equal(r.upcoming.length,2);assert.equal(r.fields.domain_match,"Website domain matching");
+});
+test("missing contacts don't affect role and no fabricated dates",async()=>{
+  const p=pageEvidence(make(site,"<h1>We organise exhibitions</h1>"));
+  const r=await evaluateEvidence([p],{mode:"rules",fields:["email","phone"]});
+  assert.equal(r.organizer,true);assert.deepEqual(r.missing,["email","phone"]);
+});
+test("AI quote validation, mode and failure",async()=>{
+  const pages=[{url:site,text:"We organise exhibitions"}];
+  let calls=0;const aiFn=async()=>{calls++;return {organizer:true,quote:"We organise exhibitions",reason:"explicit"};};
+  assert.equal((await decide({pages,aiFn,mode:"hybrid"})).organizer,true);assert.equal(calls,0);
+  assert.equal((await decide({pages,aiFn,mode:"ai"})).organizer,true);assert.equal(calls,1);
+  assert.equal((await decide({pages,aiFn:async()=>({organizer:true,quote:"invented"}),mode:"ai"})).organizer,null);
+});
+test("depth 1, 2, 3 restrict request scope and evidence",async()=>{
+  const called=[];
+  const fetchPage=async u=>{called.push(u);return make(u,u===site?html:u.includes("thirdparty")?"<body>We organise exhibitions <a href='/blocked-subpage'>more</a></body>":"<footer><a href='mailto:contact@organiser.test'>Email</a></footer>");};
+  const d1=await jobScan(site+"arbitrary",{depth:1,mode:"rules",fetchPage,render:false});
+  assert.deepEqual(called,[site]);assert.equal(d1.organizer,true);
+  called.length=0;await jobScan(site,{depth:2,mode:"rules",fetchPage,render:false});
+  assert.deepEqual(called,[site,site+"contact"]);
+  called.length=0;const d3=await jobScan(site,{depth:3,mode:"rules",fetchPage,render:false});
+  assert.deepEqual(called,[site,site+"contact","https://thirdparty.test/"]);assert.equal(d3.pageEvidence.filter(p=>p.external).length,1);
+});
+test("queue claims are exclusive, expiry fences stale writes, retry delay and independent jobs",()=>{
+  const q=openQueue(":memory:"), j={name:"test",depth:1,conditions:"",mode:"rules",fields:["email"],urls:[site]};
+  const a=q.create(j),b=q.create(j);
+  const [t]=q.claim(1,a,1000);assert.equal(q.claim(1,a,1000).length,0);
+  const [newer]=q.claim(1,a,181001);assert.equal(newer.attempts,2);
+  assert.equal(q.finish(t,{organizer:true},181002),false);
+  assert.equal(q.finish(newer,{failed:true,error:"timeout"},181002),true);
+  assert.equal(q.claim(1,a,181003).length,0);
+  const [final]=q.claim(1,a,185003);assert.equal(q.finish(final,{organizer:true,fields:{email:"x@site.test"},pageEvidence:[{url:site,hash:"abc",external:false,text:"We organise exhibitions"}]},185004),true);
+  assert.equal(q.finish(final,{organizer:false},185005),false);
+  assert.equal(q.read(a).counts.organizer,1);assert.equal(q.read(b).counts.waiting,1);
+  assert.equal(q.evidence(a,site)[0].hash,"abc");
+  assert.equal(q.review(a,site,null,"Needs review"),true);assert.equal(q.read(a).counts.unverified,1);
+  assert.equal(exportRows(q.read(a),"unverified").rows.length,1);
+  assert.equal(q.state(b,"pause"),true);assert.equal(q.claim(1,b).length,0);assert.equal(q.state(b,"resume"),true);
+  const [running]=q.claim(1,b);assert.equal(q.state(b,"cancel"),true);assert.equal(q.finish(running,{organizer:true}),false);q.close();
+});
+test("score and complete export",()=>{
+  assert.deepEqual(volumeScore({upcomingCount:1,eventPages:1,events:[{date:"2099",venue:"Hotel"}],ok:1,total:1}),{score:66,parts:{upcoming:8,eventPages:8,details:25,links:25}});
+  const r=exportRows({job:{fields:["email"]},rows:[{url:site,status:"done",r:{organizer:false,fields:{email:"=bad"}}},{url:site+"2",status:"failed",error:"timeout"}]},"all");
+  assert.equal(r.rows.length,2);assert.equal(r.rows[0][2],"'=bad");
+});
+test("actual workbook and CSV readable",{skip:!existsSync("data/ICP.xlsx")||!existsSync("data/ICP - Clean Data.csv")},()=>{
+  const wb=XLSX.read(readFileSync("data/ICP.xlsx"));
+  assert.equal(wb.SheetNames.length,3);
+  const clean=XLSX.read(readFileSync("data/ICP - Clean Data.csv"));
+  assert.equal(XLSX.utils.sheet_to_json(clean.Sheets[clean.SheetNames[0]],{header:1}).length,337);
+});
+
+
+test("10,000 URL job and two independent connections have unique claims",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"wb-screen-")), path=join(dir,"queue.sqlite");
+  const a=openQueue(path),b=openQueue(path);
+  try {
+    const inputs=Array.from({length:10000},(_,i)=>"site"+i+".test");
+    const urls=normalize(inputs.concat(inputs.slice(0,5))).urls;
+    assert.equal(urls.length,10000);
+    const id=a.create({name:"large",depth:1,conditions:"",mode:"rules",fields:[],urls});
+    const first=a.claim(10,id),second=b.claim(10,id);
+    assert.equal(new Set([...first,...second].map(t=>t.url)).size,20);
+    assert.equal(b.read(id).rows.length,10000);
+    assert.equal(a.finish(first[0],{organizer:true,fields:{},evidence:{role:[]}}),true);
+    const original=b.read(id).rows.find(r=>r.url===first[0].url);
+    assert.equal(b.saveEvaluation(id,original.url,original.at,{...original.r,organizer:null}),true);
+    assert.equal(a.read(id).counts.unverified,1);
+  }finally{a.close();b.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+test("full textual event dates distinguish past and future within the same year",()=>{
+  const date=new Date("2026-12-21T12:00:00Z");
+  const metadata={"@graph":[org,event("Future Summit","23 December 2026"),event("Past Summit","20 December 2026")]};
+  const p=pageEvidence(make(site,"<script type=\"application/ld+json\">"+JSON.stringify(metadata)+"</script>"),{now:date});
+  assert.equal(p.events[0].timing,"upcoming");assert.equal(p.events[1].timing,"past");
+});

@@ -1,39 +1,83 @@
 import * as XLSX from "xlsx";
-import { createJob, addUrls, listJobs, readJob, runSlice, exportRows, hideJob, normalize, MAX_URLS } from "../../../lib/jobs.js";
-import { logAct } from "../../../lib/activity.js";
-import { inFunction, queueScan, queuedBody } from "../../../lib/runner.js";
-export const dynamic = "force-dynamic";
-export const maxDuration = 60;
-const fail = (m, s = 400) => Response.json({ error: m }, { status: s });
+import {queue} from "../../../lib/screen-storage.js";
+import {normalize,MAX_URLS,FIELDS,MODES,exportRows} from "../../../lib/screen-shared.js";
+import {listJobs as legacyList,readJob as legacyRead} from "../../../lib/jobs.js";
+import {aiConfigured} from "../../../lib/screen-ai.js";
+import {evaluateEvidence} from "../../../lib/jobscan.js";
+import {logAct} from "../../../lib/activity.js";
+import {queueScan} from "../../../lib/runner.js";
+export const dynamic="force-dynamic";
+export const runtime="nodejs";
+const fail=(error,status=400)=>Response.json({error},{status});
+const legacy=async id=>{const jr=await legacyRead(id);if(!jr)return null;const {m,...rest}=jr;return {...rest,legacy:true};};
 export async function GET(req) {
-  const sp = new URL(req.url).searchParams; const id = sp.get("id");
+  const sp=new URL(req.url).searchParams,id=sp.get("id");
   try {
-    if (!id) return Response.json({ jobs: await listJobs() });
-    const jr = await readJob(id); if (!jr) return fail("Job not found", 404);
-    const kind = sp.get("export");
-    if (kind) {
-      if (!["organizers", "unverified", "failed"].includes(kind)) return fail("Unknown download");
-      const { head, rows } = exportRows(jr, kind); const base = `${jr.job.name.replace(/[^\w-]+/g, "_")}-${kind}`;
-      if (sp.get("format") === "xlsx") { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head, ...rows]), kind.slice(0, 30)); return new Response(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }), { headers: { "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "content-disposition": `attachment; filename="${base}.xlsx"` } }); }
-      const q = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
-      return new Response("\uFEFF" + [head, ...rows].map(r => r.map(q).join(",")).join("\r\n"), { headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${base}.csv"` } });
+    const db=await queue();
+    if(!id) {
+      const jobs=await db.list();
+      const old=await legacyList().catch(()=>[]);
+      return Response.json({jobs:[...jobs,...old.map(j=>({...j,legacy:true}))],aiConfigured:aiConfigured()});
     }
-    const { m, ...out } = jr; return Response.json(out);
-  } catch { return fail("Could not load jobs. Try again.", 500); }
+    const jr=await db.read(id)||await legacy(id);if(!jr)return fail("Job not found",404);
+    if(sp.has("evidence"))return Response.json({pages:jr.legacy?[]:await db.evidence(id,sp.get("evidence"))});
+    const kind=sp.get("export");
+    if(kind) {
+      if(!["organizers","unverified","failed","all"].includes(kind))return fail("Unknown download");
+      const {head,rows}=exportRows(jr,kind);
+      const base=jr.job.name.replace(/[^\w-]+/g,"_")+"-"+kind;
+      if(sp.get("format")==="xlsx") {
+        const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([head,...rows]),kind);
+        return new Response(XLSX.write(wb,{type:"buffer",bookType:"xlsx"}),{headers:{"content-type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","content-disposition":'attachment; filename="'+base+'.xlsx"'}});
+      }
+      const quote=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
+      return new Response("\uFEFF"+[head,...rows].map(r=>r.map(quote).join(",")).join("\r\n"),{headers:{"content-type":"text/csv; charset=utf-8","content-disposition":'attachment; filename="'+base+'.csv"'}});
+    }
+    return Response.json(jr);
+  }catch(e){console.error("jobs read",e.message);return fail("Could not load screening jobs. Check worker storage configuration.",500);}
 }
 export async function POST(req) {
-  const sp = new URL(req.url).searchParams; const b = await req.json().catch(() => ({}));
+  const body=await req.json().catch(()=>({}));
   try {
-    if (sp.get("hide")) { const ok = await hideJob(sp.get("hide")); if (ok) await logAct(req, { action: "hide", area: "job", target: sp.get("hide"), detail: "hidden from list, data kept" }); return ok ? Response.json({ hidden: true }) : fail("Job not found", 404); }
-    if (sp.get("run") && !inFunction()) { const jobId = sp.get("run"); const q = await queueScan({ batch: 2, why: "job run", jobId }); return Response.json(queuedBody(q, { jobId })); }
-    if (sp.get("run")) return Response.json(await runSlice(sp.get("run"), { n: Math.min(5, +sp.get("n") || 5), slot: Math.max(0, Math.min(19, +sp.get("slot") || 0)) }));
-    const list = Array.isArray(b.urls) ? b.urls : []; if (list.length > 500) return fail("Send up to 500 websites per request.");
-    const { urls, bad, dup } = normalize(list);
-    if (b.jobId) { await addUrls(String(b.jobId), urls); return Response.json({ added: urls.length, bad, dup }); }
-    if (!urls.length) return fail("No valid website addresses found.");
-    if (+b.total > MAX_URLS) return fail("Up to " + MAX_URLS + " websites per upload.");
-    const id = await createJob({ name: b.name, depth: b.depth, conditions: b.conditions, fields: Array.isArray(b.fields) ? b.fields.slice(0, 12) : [], urls });
-    await logAct(req, { action: "create", area: "job", target: String(b.name || "job").slice(0, 60), detail: `depth ${b.depth}, first chunk ${urls.length} sites` });
-    return Response.json({ jobId: id, added: urls.length, bad, dup });
-  } catch { return fail("That did not work. Try again.", 500); }
+    const db=await queue();
+    if(body.action) {
+      if(!body.id)return fail("Job ID required");
+      const jr=await db.read(body.id);if(!jr)return fail("Job not found",404);
+      if(body.action==="reclassify"||body.action==="stage") {
+        const row=jr.rows.find(r=>r.url===body.url&&r.status==="done");if(!row)return fail("Result not found",404);
+        let result;
+        if(body.action==="stage"){
+          if(row.r.organizer!==true||!["New","Researching","Ready","Contacted","Replied","Closed"].includes(body.stage))return fail("Invalid sales stage");
+          result={...row.r,stage:body.stage};
+        }else{
+          const evidence=await db.evidence(body.id,body.url);if(!evidence.length)return fail("No stored evidence to evaluate");
+          result={...await evaluateEvidence(evidence,{fields:jr.job.fields,conditions:jr.job.conditions,mode:jr.job.mode}),durationMs:row.r.durationMs,rendered:row.r.rendered,depth:row.r.depth};
+        }
+        if(!await db.saveEvaluation(body.id,body.url,row.at,result))return fail("Result changed; refresh and try again",409);
+        return Response.json({ok:true});
+      }
+      if(body.action==="review") {
+        if(![true,false,null].includes(body.organizer)||!String(body.reason||"").trim())return fail("A classification and review reason are required");
+        return await db.review(body.id,body.url,body.organizer,String(body.reason).slice(0,1000))?Response.json({ok:true}):fail("Result not found",404);
+      }
+      if(!["pause","resume","cancel","hide"].includes(body.action))return fail("Unknown action");
+      const ok=await db.state(body.id,body.action);if(!ok)return fail("Job cannot be changed");
+      if(body.action==="resume"&&process.env.VERCEL==="1")await queueScan({jobId:body.id,batch:10,why:"resume"});
+      return Response.json({ok:true});
+    }
+    if(!Array.isArray(body.urls)||!body.urls.length||body.urls.length>MAX_URLS)return fail("Upload 1 to "+MAX_URLS+" website URLs");
+    const {urls,bad,dup}=normalize(body.urls);
+    if(!urls.length)return fail("No valid website URLs found");
+    const depth=Number(body.depth||1), mode=body.mode||"hybrid";
+    if(![1,2,3].includes(depth)||!MODES.includes(mode))return fail("Invalid depth or AI mode");
+    const conditions=String(body.conditions||"").trim().slice(0,2000);
+    if(mode==="rules"&&conditions)return fail("Custom screening conditions require hybrid or AI-assisted mode");
+    if((mode==="ai"||conditions)&&!aiConfigured())return fail("Configure an AI provider in the environment before using AI-assisted mode or custom conditions.");
+    const fields=Array.isArray(body.fields)?[...new Set(body.fields)].filter(f=>FIELDS.some(x=>x[0]===f)):[];
+    const id=await db.create({name:String(body.name||"Untitled job").slice(0,80),depth,conditions,fields,mode,urls});
+    await logAct(req,{action:"create",area:"job",target:id,detail:urls.length+" websites, depth "+depth});
+    let dispatch;
+    if(process.env.VERCEL==="1")dispatch=await queueScan({jobId:id,batch:10,why:"screening job"});
+    return Response.json({jobId:id,added:urls.length,bad,dup,dispatch});
+  }catch(e){console.error("job write",e.message);return fail("Could not save screening job",500);}
 }

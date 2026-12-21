@@ -1,29 +1,27 @@
 name: scan
-
 on:
-  schedule:
-    - cron: "0 9 * * *"
   workflow_dispatch:
     inputs:
       job:
-        description: "Job id to run (leave empty to scan the general queue)"
-        required: false
-        default: ""
+        description: "Preview screening job UUID"
+        required: true
       batch:
-        description: "How many queued URLs to scan this run"
+        description: "Concurrent websites (1–20)"
         required: false
         default: "5"
       depth:
-        description: "Crawl depth (1 = home page only)"
+        description: "Depth is stored with the job"
         required: false
         default: "1"
-
+permissions:
+  contents: read
 concurrency:
-  group: scan
+  group: warpbay-screening-preview
   cancel-in-progress: false
-
 jobs:
   scan:
+    if: github.ref_name == 'preview/lead-intelligence-20261221'
+    environment: warpbay-screening-preview-20261221
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -31,13 +29,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm ci --omit=dev || npm install --omit=dev
-      - name: Scan a batch
+      - run: npm ci --omit=dev
+      - name: Process screening preview job
         env:
           STORAGE: supabase
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          JOB_ID: ${{ github.event.inputs.job || '' }}
-          BATCH: ${{ github.event.inputs.batch || '5' }}
-          DEPTH: ${{ github.event.inputs.depth || '1' }}
-        run: node scripts/scan-runner.mjs
+          SCREEN_DATABASE_URL: ${{ secrets.WARP_PREVIEW_DATABASE_URL }}
+          JOB_ID: ${{ inputs.job }}
+          WORKER_CONCURRENCY: ${{ inputs.batch }}
+          RUN_MINUTES: "38"
+        run: |
+          if [[ ! "$JOB_ID" =~ ^[0-9a-f-]{36}$ ]] || [[ -z "$SCREEN_DATABASE_URL" ]]; then
+            echo "A preview job UUID and restricted preview database connection are required."
+            exit 1
+          fi
+          node scripts/screen-worker.mjs

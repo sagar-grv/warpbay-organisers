@@ -9,7 +9,8 @@ export async function POST(req) {
   const emergency = (process.env.EMERGENCY_ADMIN_EMAIL || "").trim().toLowerCase();
   if (!emergency) return Response.json({ ok: false, error: "Password sign-in is off. Use Google sign-in." }, { status: 403 });
   const origin = req.headers.get("origin"), site = req.headers.get("sec-fetch-site");
-  if ((origin && origin !== new URL(req.url).origin) || (site && site !== "same-origin" && site !== "none")) return Response.json({ ok: false, error: "cross-site request refused" }, { status: 403 });
+  const url = new URL(req.url); const host = req.headers.get("host") || url.host; const proto = req.headers.get("x-forwarded-proto") || url.protocol.replace(":", "");
+  if ((origin && origin !== proto + "://" + host) || (site && site !== "same-origin" && site !== "none")) return Response.json({ ok: false, error: "cross-site request refused" }, { status: 403 });
   const ip = (req.headers.get("x-forwarded-for") || "x").split(",")[0].trim();
   const { password } = await req.json().catch(() => ({}));
   // Read the body first, then check and record the failure with no await in between, so two
@@ -22,3 +23,4 @@ export async function POST(req) {
   res.headers.append("Set-Cookie", `wb_session=${await token(pw)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_SECONDS}`);
   return res;
 }
+

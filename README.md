@@ -1,3 +1,6 @@
+# Lead intelligence preview
+
+See [preview setup and worker configuration](docs/PREVIEW_DEPLOYMENT.md) for the modular screening workflow, test commands and isolated database access.
 # WarpBay Organisers
 
 A private dashboard that reads event-organiser websites, decides whether each company actually runs its own conferences, exhibitions or trade shows, and keeps the contact details and upcoming events it finds on the page.

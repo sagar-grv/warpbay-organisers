@@ -11,6 +11,7 @@ const no = (req, status, message) => req.nextUrl.pathname.startsWith("/api/")
   : NextResponse.redirect(new URL("/login?e=denied", req.url));
 
 export async function middleware(req) {
+  if(process.env.VERCEL_ENV === "preview" && (process.env.SCREEN_PREVIEW_ENABLED !== "1" || !process.env.SCREEN_DATABASE_URL)) return new NextResponse("Preview database is not configured", {status:503});
   const pw = process.env.APP_PASSWORD;
   if (!pw) return new NextResponse("Not configured", { status: 503 });
   const { pathname } = req.nextUrl;
@@ -40,3 +41,4 @@ export async function middleware(req) {
   return NextResponse.redirect(new URL("/login", req.url));
 }
 export const config = { matcher: "/((?!_next/static|_next/image|favicon.ico).*)" };
+

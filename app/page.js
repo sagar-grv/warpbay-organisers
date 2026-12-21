@@ -39,7 +39,7 @@ export default function Page() {
   const [sort, setSort] = useState({ k: "org", d: -1 }); const [open, setOpen] = useState(null); const [busy, setBusy] = useState(false);
   const [minc, setMinc] = useState(0); const [review, setReview] = useState(false); const [hideDup, setHideDup] = useState(false); const [jobs, setJobs] = useState(false);
   const [views, setViews] = useState({}); const [lists, setLists] = useState({}); const [alist, setAlist] = useState("");
-  const [xm, setXm] = useState(false); useEffect(() => { if (!xm) return; const h = e => { if (e.type === "keydown" ? e.key === "Escape" : !e.target.closest?.(".xw")) setXm(false); }; addEventListener("mousedown", h); addEventListener("keydown", h); return () => { removeEventListener("mousedown", h); removeEventListener("keydown", h); }; }, [xm]); const [view, setView] = useState("research"); const [mode, setMode] = useState("list");
+  const [xm, setXm] = useState(false); useEffect(() => { if (!xm) return; const h = e => { if (e.type === "keydown" ? e.key === "Escape" : !e.target.closest?.(".xw")) setXm(false); }; addEventListener("mousedown", h); addEventListener("keydown", h); return () => { removeEventListener("mousedown", h); removeEventListener("keydown", h); }; }, [xm]); const [view, setView] = useState("jobs"); const [mode, setMode] = useState("list");
   const [railOpen, setRailOpen] = useState(true);
   useEffect(() => { let v = null; try { v = localStorage.getItem("wb_rail"); } catch {} setRailOpen(v ? v === "1" : window.innerWidth >= 900); }, []);
   useEffect(() => { document.documentElement.dataset.rail = railOpen ? "open" : "closed"; }, [railOpen]);
