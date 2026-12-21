@@ -6,7 +6,9 @@ import {normalize,FIELDS} from '../lib/screen-shared.js';
 import {jobScan,evaluateEvidence} from '../lib/jobscan.js';
 import {closeScreenBrowser} from '../lib/screen-crawl.js';
 
-const dir=new URL('../data/evaluation/full-icp/',import.meta.url);
+const baseDir=new URL('../data/evaluation/full-icp/',import.meta.url);
+const savedComparison=process.argv.includes('--compare-saved');
+const dir=new URL(savedComparison?'recall-saved-evidence/':process.argv.includes('--recall-pass')?'recall-pass/':'./',baseDir);
 mkdirSync(dir,{recursive:true});
 const workbook=XLSX.read(readFileSync(new URL('../data/ICP.xlsx',import.meta.url)));
 const csvWorkbook=XLSX.read(readFileSync(new URL('../data/ICP - Clean Data.csv',import.meta.url)));
@@ -29,9 +31,20 @@ for(const row of csv)add(row[2],'csv','Clean');
 const entries=[...domains.values()];
 const manifest={inputRows:{mixed:mixed.length,clean:clean.length,csv:csv.length},unique:entries.length,invalid,entries};
 writeFileSync(new URL('manifest.json',dir),JSON.stringify(manifest,null,2));
-const recordsFile=new URL('crawl-results.jsonl',dir);
-function readRecords(){if(!existsSync(recordsFile))return [];return readFileSync(recordsFile,'utf8').split('\n').filter(Boolean).map(line=>JSON.parse(line));}
-if(!process.argv.includes('--report-only')) {
+const recordsFile=new URL('crawl-results.jsonl',savedComparison?baseDir:dir);
+function readRecords(){
+  if(!existsSync(recordsFile))return [];
+  const lines=readFileSync(recordsFile,'utf8').split('\n').filter(Boolean),records=[];
+  for(const [index,line] of lines.entries()){
+    try{records.push(JSON.parse(line));}catch(error){
+      if(index!==lines.length-1)throw error;
+      console.warn('Skipped an interrupted final checkpoint line');
+      if(!savedComparison&&!process.argv.includes('--report-only'))writeFileSync(recordsFile,records.map(record=>JSON.stringify(record)).join('\n')+'\n');
+    }
+  }
+  return records;
+}
+if(!savedComparison&&!process.argv.includes('--report-only')) {
   const recovery=process.argv.includes('--recover');
   const saved=new Map(readRecords().map(r=>[r.domain,r]));
   const known=new Set(saved.keys());
@@ -70,7 +83,7 @@ for(const entry of entries){
   // Re-evaluation uses the same stored pages, so tuning the classifier never repeats the crawl.
   const updated=old.pageEvidence?.length&&!old.failed?await evaluateEvidence(old.pageEvidence,{mode:'rules',fields:FIELDS.map(f=>f[0])}):old;
   const pages=old.pageEvidence||[];
-  results.push({...entry,result:updated,original:old.organizer??null,recoveredFrom:stored.recoveredFrom||"",elapsedMs:old.durationMs||0,rendered:old.rendered||false,readPages:pages.filter(p=>!p.error&&!p.external&&p.text?.trim()).length,pages});
+  results.push({...entry,result:updated,original:old.organizer??null,recoveredFrom:stored.recoveredFrom||"",elapsedMs:old.durationMs||0,rendered:old.rendered||false,extraPages:old.extraPages||0,readPages:pages.filter(p=>!p.error&&!p.external&&p.text?.trim()).length,pages});
 }
 function summarize(rows){
   const counts={verified:0,notOrganizer:0,review:0,failed:0,readable:0,redirectOrEmpty:0,contact:0,upcoming:0};const failures={};const coverage={};
@@ -90,15 +103,22 @@ function metrics(rows){
 }
 const priorMap=new Map();for(const row of stored)if(!priorMap.has(row.domain))priorMap.set(row.domain,row);
 const baseline=results.map(r=>{const result=priorMap.get(r.domain).result;return {...r,result,readPages:(result.pageEvidence||[]).filter(p=>!p.error&&!p.external&&p.text?.trim()).length};});
-const summary={expected:entries.length,completed:results.length,recovered:results.filter(r=>r.recoveredFrom).length,baseline:{all:summarize(baseline),reference:metrics(baseline),holdout:metrics(baseline.filter(r=>r.split==='holdout'))},inputRows:manifest.inputRows,invalid:invalid.length,all:summarize(results),clean:summarize(results.filter(r=>r.labels.includes('Clean'))),mixed:summarize(results.filter(r=>r.sources.includes('mixed'))),reference:{all:metrics(results),holdout:metrics(results.filter(r=>r.split==='holdout')),development:metrics(results.filter(r=>r.split==='development'))},note:'Historical labels are provisional; conflicting clean vs No labels excluded. Failed and unverified positives count against recall. No live AI provider used.'};
+const priorReleaseFile=new URL('before-recall-summary.json',baseDir);
+const previousRelease=dir.href!==baseDir.href&&existsSync(priorReleaseFile)?JSON.parse(readFileSync(priorReleaseFile,'utf8')):null;
+const previousWorkbookFile=new URL('before-recall-results.xlsx',baseDir);
+const previousRows=previousRelease&&existsSync(previousWorkbookFile)?XLSX.utils.sheet_to_json(XLSX.read(readFileSync(previousWorkbookFile)).Sheets['All websites']):[];
+const previousStatuses=new Map(previousRows.filter(row=>URL.canParse(row.URL||'')).map(row=>[new URL(row.URL).hostname.replace(/^www\./,''),row.Result]));
+const isNewVerified=r=>r.result.organizer===true&&previousStatuses.has(r.domain)&&previousStatuses.get(r.domain)!=='Verified';
+const summary={expected:entries.length,completed:results.length,recovered:results.filter(r=>r.recoveredFrom).length,previousRelease:previousRelease?{all:previousRelease.all,reference:previousRelease.reference}:undefined,extendedSites:results.filter(r=>r.extraPages>0).length,extraPages:results.reduce((n,r)=>n+r.extraPages,0),newlyVerified:previousStatuses.size?results.filter(isNewVerified).length:undefined,baseline:{all:summarize(baseline),reference:metrics(baseline),holdout:metrics(baseline.filter(r=>r.split==='holdout'))},inputRows:manifest.inputRows,invalid:invalid.length,all:summarize(results),clean:summarize(results.filter(r=>r.labels.includes('Clean'))),mixed:summarize(results.filter(r=>r.sources.includes('mixed'))),reference:{all:metrics(results),holdout:metrics(results.filter(r=>r.split==='holdout')),development:metrics(results.filter(r=>r.split==='development'))},note:'Historical labels are provisional; conflicting clean vs No labels excluded. Failed and unverified positives count against recall. No live AI provider used.'};
 writeFileSync(new URL('summary.json',dir),JSON.stringify(summary,null,2));
 const safe=v=>{const text=String(v??"");return /^[=+\-@\t\r]/.test(text)?"'"+text:text;};
 const esc=v=>'"'+safe(v).replaceAll('"','""')+'"';
-const columns=['URL','Reference labels','Validation split','Result','Reason','Failure category','Readable pages','Recovered after initial failure',...FIELDS.map(f=>f[1]),'Confidence','ICP score','Source URLs','Supporting evidence'];
-const dataRows=results.map(r=>{const o=r.result;const status=o.failed?'Failed':o.organizer===true?'Verified':o.organizer===false?'Not organiser':'Needs review';return [r.url,r.labels.join(' / '),r.split,status,o.error||o.reason,o.errorCategory||'',r.readPages,r.recoveredFrom,...FIELDS.map(([key])=>o.fields?.[key]||''),o.confidence??'',o.score??'',(o.evidence?.pages||[]).join(' | '),(o.evidence?.role||[]).map(e=>e.url+' '+e.excerpt).join(' | ')];});
+const columns=['URL','Reference labels','Validation split','Result','Reason','Failure category','Readable pages','Recovered after initial failure',...FIELDS.map(f=>f[1]),'Confidence','ICP score','Source URLs','Supporting evidence','Additional pages','Previous result'];
+const dataRows=results.map(r=>{const o=r.result;const status=o.failed?'Failed':o.organizer===true?'Verified':o.organizer===false?'Not organiser':'Needs review';return [r.url,r.labels.join(' / '),r.split,status,o.error||o.reason,o.errorCategory||'',r.readPages,r.recoveredFrom,...FIELDS.map(([key])=>o.fields?.[key]||''),o.confidence??'',o.score??'',(o.evidence?.pages||[]).join(' | '),(o.evidence?.role||[]).map(e=>e.url+' '+e.excerpt).join(' | '),r.extraPages,previousStatuses.get(r.domain)||''];});
 writeFileSync(new URL('results.csv',dir),'\ufeff'+[columns,...dataRows].map(row=>row.map(esc).join(',')).join('\r\n'));
 const report=XLSX.utils.book_new();
-const overview=[['Full ICP screening evaluation',''],['Input mixed rows',manifest.inputRows.mixed],['Input clean rows',manifest.inputRows.clean],['Unique submitted sites',entries.length],['Completed attempts',results.length],['Technical failures recovered',summary.recovered],['Readable own-site content',summary.all.readable],['Verified organisers',summary.all.verified],['Not organisers',summary.all.notOrganizer],['Needs review',summary.all.review],['Failed',summary.all.failed],['Verified reference precision',summary.reference.all.precision],['Reference recall (including unresolved/failed)',summary.reference.all.recall],['Holdout reference precision',summary.reference.holdout.precision],['Holdout reference recall',summary.reference.holdout.recall],['Baseline reference precision',summary.baseline.reference.precision],['Baseline reference recall',summary.baseline.reference.recall],['Reference note',summary.note]];
+const overview=[['Full ICP screening evaluation',''],['Input mixed rows',manifest.inputRows.mixed],['Input clean rows',manifest.inputRows.clean],['Unique submitted sites',entries.length],['Completed attempts',results.length],['Technical failures recovered',summary.recovered],['Sites with extra internal-page search',summary.extendedSites],['Additional pages',summary.extraPages],['Readable own-site content',summary.all.readable],['Verified organisers',summary.all.verified],['Not organisers',summary.all.notOrganizer],['Needs review',summary.all.review],['Failed',summary.all.failed],['Verified reference precision',summary.reference.all.precision],['Reference recall (including unresolved/failed)',summary.reference.all.recall],['Holdout reference precision',summary.reference.holdout.precision],['Holdout reference recall',summary.reference.holdout.recall],['Baseline reference precision',summary.baseline.reference.precision],['Initial-pass reference recall',summary.baseline.reference.recall],['Reference note',summary.note]];
+if(previousRelease)overview.push(['Previous release precision',previousRelease.reference.all.precision],['Previous release recall',previousRelease.reference.all.recall],['Newly verified websites',summary.newlyVerified]);
 const addSheet=(name,rows)=>{
   const sheet=XLSX.utils.aoa_to_sheet(rows.map(row=>row.map(value=>typeof value==='number'?value:safe(value).slice(0,32000))));
   sheet['!cols']=rows[0].map((value,index)=>({wch:index===0?40:index===4?44:Math.min(26,Math.max(14,String(value).length+2))}));
@@ -108,5 +128,7 @@ const addSheet=(name,rows)=>{
 addSheet('Summary',overview);
 addSheet('All websites',[columns,...dataRows]);
 for(const [status,name] of [['Verified','Verified leads'],['Not organiser','Not organisers'],['Needs review','Needs review'],['Failed','Failed websites']])addSheet(name,[columns,...dataRows.filter(row=>row[3]===status)]);
+if(previousStatuses.size)addSheet('Newly verified',[columns,...dataRows.filter((row,index)=>isNewVerified(results[index]))]);
+addSheet('Reference disagreements',[columns,...dataRows.filter((row,index)=>row[3]==='Verified'&&results[index].labels.includes('No')&&!results[index].labels.includes('Clean'))]);
 writeFileSync(new URL('ICP-full-results.xlsx',dir),XLSX.write(report,{type:'buffer',bookType:'xlsx'}));
 console.log(JSON.stringify(summary,null,2));

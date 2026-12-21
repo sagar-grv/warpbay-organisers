@@ -215,3 +215,60 @@ test("review reason filters, sales prioritisation and stage export use the same 
   assert.equal(pageResults(job,resultQuery(new URLSearchParams({view:"review",failure:"dns"}))).rows[0].url,rows[2].url);
   assert.ok(exportRows(job,"organizers").head.includes("sales_stage"));
 });
+
+
+test("named first-party ownership and self-described event portfolios expand recall without matching unrelated hosts",async()=>{
+  const branded=pageEvidence(make("https://northbridgeevents.test/",'<title>Northbridge Events</title><body>Northbridge Events regularly produces international trade shows and conferences for the industry. Our events bring buyers together.</body>'));
+  const result=await evaluateEvidence([branded],{mode:"rules"});assert.equal(result.organizer,true);assert.ok(result.evidence.role.some(e=>e.kind==="named_ownership"));assert.equal(result.fields.organiser,"Northbridge Events");
+  const unrelated=pageEvidence(make("https://northbridgeevents.test/",'<title>Northbridge Events</title><body>The international trade show was organised by Other Company. Northbridge Events supplied exhibition graphics and signage.</body>'));
+  assert.notEqual((await evaluateEvidence([unrelated],{mode:"rules"})).organizer,true);
+  const portfolio=pageEvidence(make(site,'<title>Example Organiser</title><body>Our Events Self-conceptualized exhibitions are designed for manufacturers.</body>'));
+  assert.equal((await evaluateEvidence([portfolio],{mode:"rules"})).organizer,true);
+});
+test("event discovery directories do not acquire their listed organisers' ownership",async()=>{
+  const directory='https://eventdirectory.test/';const json={"@type":"Event",name:"Business Expo",startDate:"2099-04-20",organizer:{name:"Other Business",url:directory+"organizers/other-business"}};
+  const p=pageEvidence(make(directory,`<title>Event Directory — Discover Events Happening in Your City</title><meta property="og:site_name" content="Event Directory"><script type="application/ld+json">${JSON.stringify(json)}</script><body>Find events near you.</body>`));
+  const result=await evaluateEvidence([p],{mode:"rules"});assert.equal(result.organizer,false);assert.equal(result.events.length,0);
+});
+test("ambiguous event sites get a bounded ownership discovery pass using their same-site sitemap",async()=>{
+  const urls=[];const ownership=site+"about-organiser";
+  const fetchPage=async url=>{urls.push(url);return url===ownership?make(url,'<title>Example Organiser</title><body>We organise exhibitions and conferences.</body>'):make(url,'<title>Industry Events</title><body>Conferences, trade shows and exhibitions. Upcoming events, speakers and sponsors.</body>');};
+  let sitemapCalls=0;
+  const sitemapReader=async url=>{sitemapCalls++;return {url,xml:`<urlset><url><loc>${ownership}</loc></url><url><loc>https://other.test/organiser</loc></url></urlset>`};};
+  const result=await jobScan(site,{depth:2,mode:"rules",fetchPage,sitemapReader,render:false});
+  assert.equal(result.organizer,true);assert.equal(result.extraPages,1);assert.equal(sitemapCalls,1);assert.deepEqual(urls,[site,ownership]);
+  const quick=await jobScan(site,{depth:1,mode:"rules",fetchPage,sitemapReader,render:false});assert.equal(quick.organizer,null);assert.equal(quick.extraPages,0);
+});
+
+import {selectAiPassages} from "../lib/organiser-ai-evidence.js";
+test("AI cannot promote a website merely because an unrelated conference is mentioned in a real source quote",async()=>{
+  const text="We install exhibition booth systems for companies attending international conferences. Our hardware is rented by event organisers.";
+  const pages=[{url:site,text,facts:{meta_title:{value:"Booth Solutions"}},events:[]}];
+  const result=await decide({pages,mode:"ai",aiFn:async()=>({organizer:true,quote:"international conferences",reason:"Conference mentioned"})});
+  assert.notEqual(result.organizer,true);
+  const passages=selectAiPassages([{url:site,text:"Welcome to our home page"},{url:site+"about",text:"Northbridge regularly hosts relevant conferences and exhibitions."}]);
+  assert.ok(passages.some(p=>p.url===site+"about"&&p.text.includes("hosts relevant conferences")));
+});
+
+
+test("an owned social workshop alone does not verify a B2B event organiser",async()=>{
+  const page={url:site,text:"A local community workshop",facts:{},events:[{name:"Year-end wellness workshop",organizer:"Example",owned:true,categories:["Other"],timing:"upcoming",source:site}]};
+  const result=await evaluateEvidence([page],{mode:"rules"});assert.equal(result.organizer,null);
+});
+
+
+test("an official event brand with its organiser label and participation controls can be recognised",async()=>{
+ const url="https://industryinnovationfest.test/";
+ const p=pageEvidence(make(url,'<title>Industry Innovation Fest 2027 | B2B Technology Event</title><body>Industry Innovation Fest 2027. Organised by: Innovation Council. Express your interest. Sponsors and speakers.</body>'));
+ const result=await evaluateEvidence([p],{mode:"rules"});assert.equal(result.organizer,true);assert.ok(result.evidence.role.some(e=>e.kind==="official_named_edition"));
+});
+test("an explicit HTTPS certificate failure can recover using a public HTTP source",async()=>{
+ const calls=[];const fetchPage=async url=>{calls.push(url);return url.startsWith('https:')?{url,ok:false,code:0,err:'TLS certificate expired'}:make(url,'<body>We organise exhibitions</body>');};
+ const result=await jobScan(site,{depth:1,mode:"rules",fetchPage,render:false});assert.equal(result.organizer,true);assert.deepEqual(calls,[site,site.replace('https:','http:')]);
+});
+
+
+test("a participant's own structured metadata cannot turn booth attendance into organiser ownership",async()=>{
+  const p={url:site,text:"Industry Summit 2027. We're heading to London for the event. Meet us at our booth.",facts:{meta_title:{value:"Industry Summit 2027"}},events:[{name:"Industry Summit 2027",organizer:"Example",owned:true,categories:["Summit"],timing:"upcoming",source:site}]};
+  const r=await evaluateEvidence([p],{mode:"rules"});assert.notEqual(r.organizer,true);assert.equal(r.events.length,0);
+});

@@ -5,7 +5,7 @@ import {worksheetInfo,websiteValues,dataWorksheets} from "../lib/screen-import";
 import {normalize,FIELDS,label,MAX_URLS,RESULT_PAGE_SIZE,RESULT_FILTERS,filterCategories,FAILURE_CATEGORIES,SALES_STAGES} from "../lib/screen-shared";
 
 const CORE_FIELDS=["company","organiser","website","description","email","phone","address","country","state","city","event_category","events","event","event_date","event_venue","event_website","domain_match"];
-const DEPTHS=[[1,"Quick homepage","Homepage only"],[2,"Company and events","Homepage and relevant internal pages"],[3,"Linked sites","Internal pages and linked external homepages"]];
+const DEPTHS=[[1,"Quick homepage","Homepage only"],[2,"Company and events","Homepage, relevant pages and extra organiser evidence when needed"],[3,"Linked sites","Internal pages and linked external homepages"]];
 const STATUS={TRUE:"Verified",FALSE:"Not an organiser",NULL:"Needs review",FAILED:"Failed",QUEUED:"Queued",RUNNING:"Screening",RETRY:"Retrying",CANCELLED:"Cancelled"};
 const STAGES=SALES_STAGES;
 const PAGE_SIZE=RESULT_PAGE_SIZE;
