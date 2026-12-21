@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx";
 import {queue} from "../../../lib/screen-storage.js";
-import {normalize,MAX_URLS,FIELDS,MODES,exportRows} from "../../../lib/screen-shared.js";
+import {normalize,MAX_URLS,FIELDS,MODES,exportRows,resultQuery,pageResults,label} from "../../../lib/screen-shared.js";
 import {listJobs as legacyList,readJob as legacyRead} from "../../../lib/jobs.js";
 import {aiConfigured} from "../../../lib/screen-ai.js";
 import {evaluateEvidence} from "../../../lib/jobscan.js";
@@ -19,6 +19,20 @@ export async function GET(req) {
       const old=await legacyList().catch(()=>[]);
       return Response.json({jobs:[...jobs,...old.map(j=>({...j,legacy:true}))],aiConfigured:aiConfigured()});
     }
+    if(sp.has("retry")){
+      const kind=sp.get("retry");
+      if(!["NULL","FAILED"].includes(kind))return fail("Invalid retry category");
+      if(db.retryUrls){const urls=await db.retryUrls(id,kind);if(urls!==null)return Response.json({urls});}
+      const jr=await db.read(id)||await legacy(id);if(!jr)return fail("Job not found",404);
+      return Response.json({urls:jr.rows.filter(row=>label(row)===kind).map(row=>row.url)});
+    }
+    if(sp.has("resultPage")){
+      const options=resultQuery(sp);
+      if(db.readPage){const paged=await db.readPage(id,options);if(paged)return Response.json(paged);}
+      const jr=await db.read(id)||await legacy(id);if(!jr)return fail("Job not found",404);
+      return Response.json(pageResults(jr,options));
+    }
+    if(sp.has("evidence")&&db.hasJob&&await db.hasJob(id))return Response.json({pages:await db.evidence(id,sp.get("evidence"))});
     const jr=await db.read(id)||await legacy(id);if(!jr)return fail("Job not found",404);
     if(sp.has("evidence"))return Response.json({pages:jr.legacy?[]:await db.evidence(id,sp.get("evidence"))});
     const kind=sp.get("export");
@@ -42,7 +56,12 @@ export async function POST(req) {
     const db=await queue();
     if(body.action) {
       if(!body.id)return fail("Job ID required");
-      const jr=await db.read(body.id);if(!jr)return fail("Job not found",404);
+      const taskAction=["review","reclassify","stage"].includes(body.action);
+      let jr;
+      if(taskAction&&db.readTask)jr=await db.readTask(body.id,body.url);
+      else if(!taskAction&&db.hasJob){if(!await db.hasJob(body.id))return fail("Job not found",404);}
+      else jr=await db.read(body.id);
+      if((taskAction||!db.hasJob)&&!jr)return fail("Job not found",404);
       if(body.action==="reclassify"||body.action==="stage") {
         const row=jr.rows.find(r=>r.url===body.url&&r.status==="done");if(!row)return fail("Result not found",404);
         let result;

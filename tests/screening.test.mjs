@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {normalize,exportRows} from "../lib/screen-shared.js";
+import {normalize,exportRows,resultQuery,pageResults,RESULT_PAGE_SIZE} from "../lib/screen-shared.js";
 import {classifyRole,decide} from "../lib/decide.js";
 import {pageEvidence,combineEvidence,eventCategory} from "../lib/evidence.js";
 import {jobScan,evaluateEvidence} from "../lib/jobscan.js";
@@ -112,4 +112,46 @@ test("full textual event dates distinguish past and future within the same year"
   const metadata={"@graph":[org,event("Future Summit","23 December 2026"),event("Past Summit","20 December 2026")]};
   const p=pageEvidence(make(site,"<script type=\"application/ld+json\">"+JSON.stringify(metadata)+"</script>"),{now:date});
   assert.equal(p.events[0].timing,"upcoming");assert.equal(p.events[1].timing,"past");
+});
+
+test("self-owned dated event portfolio provides organiser evidence without a guessed company",()=>{
+ const page=pageEvidence(make(site,'<h2>Our events</h2><article class="event-card"><h3>International Trade Show</h3><time datetime="2099-04-08">8 April 2099</time><span class="venue">Exhibition Centre</span></article>'),{now:new Date("2026-12-21")});
+ const result=combineEvidence([page]);
+ assert.equal(classifyRole([page]).organizer,true);
+ assert.equal(result.fields.company,undefined);
+ assert.equal(result.fields.event,"International Trade Show");
+ assert.equal(result.fields.event_venue,"Exhibition Centre");
+ assert.equal(result.sources.event_date,site);
+ assert.equal(result.upcoming.length,1);
+});
+test("provider positioning and third-party listings do not establish organiser ownership",()=>{
+ const provider=pageEvidence(make(site,"<p>Our platform helps event organisers.</p><p>Software for organising exhibitions.</p>"));
+ assert.equal(classifyRole([provider]).organizer,false);
+ const listing=pageEvidence(make(site,'<h2>Upcoming events</h2><article><h3>International Expo</h3><time datetime="2099-01-01">1 Jan 2099</time></article>'));
+ assert.equal(combineEvidence([listing]).upcoming.length,0);
+ assert.equal(classifyRole([listing]).organizer,null);
+});
+test("structured organizer references and multiple organizers resolve to the site owner",()=>{
+ const owner={...org,"@id":site+"#organisation"};
+ const metadata={"@graph":[owner,{"@type":"Organization","@id":"https://unrelated.test/#org","name":"Unrelated","url":"https://unrelated.test/"},{"@type":"Event","name":"Packaging Trade Show","startDate":"2099-06-01","organizer":[{"@id":"https://unrelated.test/#org"},{"@id":"#organisation"}],"url":"/events/packaging"}]};
+ const page=pageEvidence(make(site,'<script type="application/ld+json">'+JSON.stringify(metadata)+'</script>'));
+ const result=combineEvidence([page]);
+ assert.equal(result.events[0].organizer,"Example Org");
+ assert.equal(result.events[0].website,site+"events/packaging");
+ assert.equal(classifyRole([page]).organizer,true);
+});
+test("invalid DNS labels are rejected and legitimate international domains accepted",()=>{
+ const normalized=normalize(["example..com","-bad.test","ok.test","https://bücher.de/"]);
+ assert.equal(normalized.bad,2);
+ assert.equal(normalized.urls.length,2);
+});
+test("result filters and pagination preserve total counts and independent review categories",()=>{
+ const rows=Array.from({length:70},(_,i)=>({url:"https://site"+i+".test/",status:i===68?"failed":"done",r:{organizer:i===69?null:i%2===0,fields:{company:"Example "+i,email:i%3===0?"hello@site.test":""},score:i,confidence:85,upcomingEvents:i%5===0?[{name:"Expo"}]:[]}}));
+ const job={job:{total:rows.length},rows,counts:{organizer:34,notOrganizer:34,unverified:1,failed:1,waiting:0,cancelled:0}};
+ const first=pageResults(job,resultQuery(new URLSearchParams({view:"results",resultPage:"0"})));
+ assert.equal(first.rows.length,RESULT_PAGE_SIZE);assert.equal(first.totalMatching,70);assert.deepEqual(first.counts,job.counts);
+ const review=pageResults(job,resultQuery(new URLSearchParams({view:"review",resultPage:"0"})));
+ assert.equal(review.totalMatching,2);
+ const filtered=pageResults(job,resultQuery(new URLSearchParams({view:"sales",resultPage:"12",contacts:"true",minScore:"30"})));
+ assert.ok(filtered.rows.every(r=>r.r.organizer&&r.r.fields.email&&r.r.score>=30));assert.equal(filtered.page,0);
 });

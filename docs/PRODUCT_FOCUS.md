@@ -1,0 +1,34 @@
+# WarpBay product focus
+
+## Core outcome
+
+Help the sales team identify genuine event organisers, inspect the supporting evidence, and act on qualified sales leads. A user can upload or paste websites, let a screening job run independently, review uncertain results, and export or track verified leads.
+
+## Focused workflow
+
+| Step | What it does | Why it matters |
+| --- | --- | --- |
+| Screening jobs | Upload CSV or Excel, paste URLs, deduplicate and start a job with contextual screening. | Saves research time and makes repeatable screening possible. |
+| All results | View progress, results, contact and event data, evidence and targeted retries. | Makes large batches manageable and recoverable. |
+| Review | Inspect evidence, resolve uncertain classifications and retry unsuccessful websites. | Protects the sales team from unsupported claims and gives promising sites another chance. |
+| Sales leads | Show verified organisers only, record outreach stages and export the relevant data. | Produces a usable prospect list for sales. |
+
+## Simplified daily workspace
+
+| Previous surface | Decision and reason |
+| --- | --- |
+| Research dashboard, separate scan and import screens | Combined into the screening jobs flow to reduce repeated setup and context switching. |
+| Saved, lists, collections, duplicate management and legacy leads | Removed from navigation. Independent jobs, input deduplication and verified sales leads cover the core workflow. |
+| Board and trends | Removed from navigation because the immediate work is verifying organisers and progressing sales leads. |
+| Discover and Ask AI | Removed from navigation. Verification quality is the priority. Optional AI-assisted screening remains available with a configured provider. |
+| Separate qualify, export and scan history tools | Combined into job results, evidence review, exports and the job directory. |
+| Trash and access management | Removed from the everyday workspace. Authentication remains in place. |
+
+Legacy endpoints, components and database records are preserved for compatibility. The focused workspace no longer mounts the previous dashboard.
+
+## Quality improvements
+
+The default is a two-level crawl, with advanced settings collapsed. The results list retrieves only the requested server-side page, and job statistics are aggregated in the database. Evidence preserves source URLs and distinguishes an organiser's own events from external service-provider activity. Review and retry controls are contextual, and verified results can be progressed through sales stages.
+
+The workflow still requires improvements in website accessibility, recall and contact/event extraction before broad production rollout. See PREVIEW_DEPLOYMENT.md for configuration and deployment instructions.
+

@@ -210,3 +210,63 @@ html[data-rail=open] .rail{width:176px;box-shadow:6px 0 24px rgba(0,0,0,.18)}
 .screen-evidence {position:fixed;right:12px;top:72px;bottom:12px;width:min(580px,calc(100vw - 24px));z-index:50;overflow:auto;box-shadow:0 12px 45px #0003;background:var(--card,#fff);}
 .screen-excerpt {white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto;font-size:12px;}
 @media(max-width:780px){.screen-grid{grid-template-columns:1fr}.screen-job{grid-template-columns:1fr}}
+
+/* Focused screening workspace. One header and one job-driven navigation. */
+.focus-header{position:sticky;top:0;z-index:8;background:var(--panel);border-bottom:1px solid var(--line)}
+.focus-header-inner{max-width:1440px;margin:auto;padding:15px 32px;display:flex;align-items:center;justify-content:space-between;gap:20px}
+.focus-brand{display:flex;align-items:center;gap:11px;font:600 21px var(--serif);white-space:nowrap}
+.focus-brand small{font:500 13px var(--sans);color:var(--mute);padding-left:12px;border-left:1px solid var(--line)}
+.focus-account{display:flex;gap:8px;align-items:center}
+.focus-main{max-width:1440px;margin:0 auto;padding:30px 32px 64px}
+.focus-heading{margin:0 0 22px;gap:18px}
+.focus-heading h1{font:400 clamp(28px,3.4vw,40px)/1.15 var(--serif);letter-spacing:-.025em;margin:0 0 5px}
+.focus-heading .vs{font-size:13px;margin:0}
+.focus-summary{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0 24px}
+.focus-summary .screen-metric{padding:18px}
+.focus-summary .screen-metric span{color:var(--mute);opacity:1;font-size:13px}
+.focus-summary .screen-metric strong{font-size:29px;letter-spacing:-.025em}
+.focus-job{grid-template-columns:minmax(160px,2fr) minmax(125px,1.4fr) minmax(70px,.55fr) minmax(90px,.8fr) 18px;padding:17px 0;gap:14px}
+.focus-job:last-child{border-bottom:0}.focus-job:hover{background:var(--soft)}.focus-arrow{color:var(--mute);font-size:18px;text-align:right}
+.job-state{display:inline-flex;align-items:center;justify-self:start;font-size:12px;border-radius:7px;padding:5px 8px;font-weight:600;background:var(--soft);color:var(--ink);white-space:normal}
+.job-state-running{background:#deebfb;color:#2458a3}.job-state-complete{background:#dff5e8;color:#1a684a}.job-state-complete-with-errors{background:#fff0cf;color:#805a10}.job-state-paused{background:#fff0cf;color:#805a10}
+.focus-empty{padding:30px 14px;text-align:center}.focus-empty h3{margin:0 0 8px}.focus-empty p{margin:8px 0 16px}
+.focus-file{border:1px dashed var(--line);padding:12px 16px;justify-content:center;border-radius:8px;width:100%;cursor:pointer}
+.focus-input>.screen-grid{gap:20px}.focus-input .screen-panel{margin:0;padding:24px}
+.focus-input h3{font-size:13px;letter-spacing:.01em}
+.screen-panel .screen-radio.is-selected{border-color:var(--hi);background:color-mix(in srgb,var(--hi) 5%,var(--panel));}
+.focus-rec{display:inline-block!important;margin:0 0 0 10px!important;font-size:10px!important;color:var(--hi);font-weight:600;opacity:1!important}
+.focus-advanced{margin-top:15px;padding:10px 0;border-top:1px solid var(--line);font-size:13px}
+.focus-advanced summary{color:var(--mute);cursor:pointer;font-weight:600;padding:3px 0}
+.focus-submit{margin-top:16px;width:100%;justify-content:center;padding:12px 16px;font-size:14px}
+.focus-notice{border:1px solid var(--line);border-radius:8px;padding:11px 14px;background:var(--panel);color:var(--ink);margin:10px 0 16px;font-size:13px}
+.focus-back{margin-bottom:12px}.focus-job-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--mute);font-size:13px}
+.focus-progress-panel{margin-bottom:20px;padding:18px 22px}.focus-progress-panel .focus-summary{margin:12px 0 2px}
+.focus-detail-metrics{display:flex;flex-wrap:wrap;gap:12px 24px;margin:12px 0;color:var(--mute)}.focus-detail-metrics b{color:var(--ink);margin-left:4px}
+.focus-tabbar{display:flex;gap:24px;border-bottom:1px solid var(--line);margin:10px 0 18px;overflow-x:auto}
+.focus-tabbar button{border:0;border-bottom:2px solid transparent;background:none;color:var(--mute);font:600 14px var(--sans);padding:11px 2px;cursor:pointer;white-space:nowrap}
+.focus-tabbar button.active{border-color:var(--ink);color:var(--ink)}
+.focus-tabbar small{background:var(--soft);color:var(--mute);padding:3px 6px;border-radius:12px;margin-left:4px}
+.focus-result-panel h2{margin:0 0 4px}.focus-result-panel .screen-toolbar{align-items:flex-end}
+.focus-export{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}.focus-export label{margin:0!important;max-width:175px}
+.focus-export label span{display:block;font-size:11px;color:var(--mute);margin:0 0 3px}
+.focus-export .btn{height:36px;white-space:nowrap}
+.focus-filters{margin:20px 0 4px;gap:10px}.focus-filters input:first-child{max-width:300px}
+.focus-filters label{white-space:nowrap;margin:5px 0!important;font-size:12px}
+.focus-filter-details{margin-top:4px;padding-top:4px;border:0}.focus-filter-details .screen-filters{margin:8px 0}
+.focus-results{font-size:13px;min-width:920px}.focus-results th{font-size:12px;font-weight:600;white-space:nowrap}
+.focus-results td{padding:13px 8px;min-width:75px}.focus-results td:first-child{min-width:175px;max-width:220px}
+.focus-results td:nth-child(3){min-width:140px}.focus-results td:nth-child(6){min-width:155px;max-width:240px}
+.focus-results a{color:var(--mute);text-decoration-color:var(--line);overflow-wrap:anywhere}.focus-pagination{margin-top:15px;align-items:center!important}
+.focus-review-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.focus-overlay{position:fixed;inset:0;background:#0005;z-index:30}
+.focus-overlay .screen-evidence{top:12px;right:12px;bottom:12px;z-index:31;background:var(--panel);width:min(610px,calc(100vw - 24px));padding:24px}
+.focus-quote{margin:12px 0;border-left:3px solid var(--hi);background:var(--soft);padding:10px 12px;border-radius:0 6px 6px 0}
+.focus-quote a{font-size:12px;overflow-wrap:anywhere}.focus-quote p{margin:6px 0 0}
+.focus-main button:focus-visible,.focus-main select:focus-visible,.focus-main input:focus-visible,.focus-main a:focus-visible,.focus-header button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+[data-theme=dark] .job-state-running{background:#172b43;color:#a5c6f3}[data-theme=dark] .job-state-complete{background:#15392b;color:#8ce2b4}[data-theme=dark] .job-state-complete-with-errors,[data-theme=dark] .job-state-paused{background:#423219;color:#f4ce79}
+@media(max-width:850px){.focus-header-inner{padding:14px 18px}.focus-main{padding:24px 18px 45px}.focus-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.focus-job{grid-template-columns:minmax(120px,1.5fr) minmax(95px,1fr) 90px;gap:9px}.focus-job>span:nth-child(3),.focus-arrow{display:none}.focus-brand small{display:none}.focus-input .screen-panel{padding:17px}}
+@media(max-width:500px){.focus-job{grid-template-columns:1fr 90px}.focus-job .screen-progress{grid-row:2;grid-column:1/-1}.focus-job .job-state{grid-row:1;grid-column:2}.focus-summary .screen-metric{padding:14px}.focus-summary .screen-metric strong{font-size:24px}.focus-header-inner{gap:8px}.focus-account .btn{padding:6px 10px;font-size:12px}.focus-export{width:100%}.focus-export label{flex:1 1 auto}.focus-tabbar{gap:14px}}
+
+.focus-upload{position:relative}
+.focus-file-input{position:absolute;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.focus-file-input:focus-visible+.focus-file{outline:2px solid var(--accent);outline-offset:3px}
