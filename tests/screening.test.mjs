@@ -272,3 +272,38 @@ test("a participant's own structured metadata cannot turn booth attendance into 
   const p={url:site,text:"Industry Summit 2027. We're heading to London for the event. Meet us at our booth.",facts:{meta_title:{value:"Industry Summit 2027"}},events:[{name:"Industry Summit 2027",organizer:"Example",owned:true,categories:["Summit"],timing:"upcoming",source:site}]};
   const r=await evaluateEvidence([p],{mode:"rules"});assert.notEqual(r.organizer,true);assert.equal(r.events.length,0);
 });
+
+test("normalization retains the supplied public event path when the same host is repeated",()=>{
+ const result=normalize([site,site+"annual-congress?campaign=abc#details"]);
+ assert.deepEqual(result.urls,[site+"annual-congress"]);
+});
+
+test("a missing homepage can recover from the official same-site sitemap",async()=>{
+ const eventUrl=site+"annual-congress";
+ const result=await jobScan(site,{depth:2,mode:"rules",render:false,fetchPage:async url=>url===eventUrl?make(url,"<title>Example Org</title><body>We organise conferences and congresses.</body>"):{url,ok:false,code:404,err:"HTTP 404"},sitemapReader:async url=>({url,xml:`<urlset><url><loc>${eventUrl}</loc></url></urlset>`})});
+ assert.equal(result.organizer,true);
+ assert.ok(result.pageEvidence.some(page=>page.url===eventUrl&&!page.error));
+});
+
+test("structured Microdata recognises the site's own event but excludes a different organiser",async()=>{
+ const micro=(ownerUrl,ownerName)=>`<title>Example Org</title><body><div itemscope itemtype="https://schema.org/Event"><span itemprop="name">Trade Summit 2099</span><meta itemprop="startDate" content="2099-02-02"><div itemprop="organizer" itemscope itemtype="https://schema.org/Organization"><span itemprop="name">${ownerName}</span><link itemprop="url" href="${ownerUrl}"></div></div></body>`;
+ const owned=await evaluateEvidence([pageEvidence(make(site,micro(site,"Example Org")))],{mode:"rules"});assert.equal(owned.organizer,true);assert.ok(owned.events.some(event=>event.name==="Trade Summit 2099"));
+ const thirdParty=await evaluateEvidence([pageEvidence(make(site,micro("https://third-party.test/","Third Party")))],{mode:"rules"});assert.notEqual(thirdParty.organizer,true);assert.equal(thirdParty.events.length,0);
+});
+
+import {semanticAiOwnership} from "../lib/organiser-ai-evidence.js";
+test("semantic ownership requires a genuine owner quote and event corroboration",()=>{
+ const text="Our annual events bring together sector leaders. The international trade fair runs each November.";
+ const page={url:site,text,facts:{company:{value:"Example Org"}}};
+ const answer={organizer:true,certainty:"high",role:"owner",owner_name:"Example Org",quote:"Our annual events bring together sector leaders.",event_quote:"The international trade fair runs each November."};
+ assert.equal(semanticAiOwnership(answer,[page],{evidence:[]}).length,2);
+ assert.equal(semanticAiOwnership({...answer,event_quote:"A conference in another city."},[page],{evidence:[]}),null);
+ assert.equal(semanticAiOwnership({...answer,certainty:"medium"},[page],{evidence:[]}),null);
+ assert.equal(semanticAiOwnership({...answer,role:"provider"},[page],{evidence:[]}),null);
+});
+
+test("a submitted deep link redirected to an unrelated domain cannot verify its owner",async()=>{
+ const target=site+"event";const result=await jobScan(target,{depth:2,mode:"rules",render:false,fetchPage:async url=>url===target?make("https://unrelated.test/","<body>We organise conferences.</body>"):{url,ok:false,code:404,err:"HTTP 404"},sitemapReader:async()=>null});
+ assert.equal(result.organizer,null);
+ assert.ok(result.evidence.external.some(page=>page.url==="https://unrelated.test/"));
+});
