@@ -6,6 +6,7 @@ import {pageEvidence,combineEvidence,eventCategory} from "../lib/evidence.js";
 import {jobScan,evaluateEvidence} from "../lib/jobscan.js";
 import {openQueue} from "../lib/screen-queue.js";
 import {volumeScore} from "../lib/qualify.js";
+import {publicDnsRecords} from "../lib/scrape.js";
 import * as XLSX from "xlsx";
 import {readFileSync,existsSync,mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -154,4 +155,16 @@ test("result filters and pagination preserve total counts and independent review
  assert.equal(review.totalMatching,2);
  const filtered=pageResults(job,resultQuery(new URLSearchParams({view:"sales",resultPage:"12",contacts:"true",minScore:"30"})));
  assert.ok(filtered.rows.every(r=>r.r.organizer&&r.r.fields.email&&r.r.score>=30));assert.equal(filtered.page,0);
+});
+
+test("DNS64 answers allow matching public IPv4 and keep private or unsupported addresses blocked",()=>{
+  const v4=(address)=>({address,family:4}),v6=(address)=>({address,family:6});
+  const publicAddress=v4("35.214.63.206"),translation=v6("64:ff9b::23d6:3fce");
+  assert.deepEqual(publicDnsRecords([translation,publicAddress]),[publicAddress]);
+  assert.deepEqual(publicDnsRecords([v6("2606:4700::1111"),publicAddress]),[v6("2606:4700::1111"),publicAddress]);
+  assert.throws(()=>publicDnsRecords([translation]),/Blocked address/);
+  assert.throws(()=>publicDnsRecords([translation,v4("1.2.3.4")]),/Blocked address/);
+  assert.throws(()=>publicDnsRecords([publicAddress,translation,v4("127.0.0.1")]),/Blocked address/);
+  assert.throws(()=>publicDnsRecords([v6("64:ff9b::a00:1"),v4("10.0.0.1")]),/Blocked address/);
+  assert.throws(()=>publicDnsRecords([publicAddress,v6("::ffff:127.0.0.1")]),/Blocked address/);
 });
