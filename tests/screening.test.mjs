@@ -7,6 +7,7 @@ import {jobScan,evaluateEvidence} from "../lib/jobscan.js";
 import {openQueue} from "../lib/screen-queue.js";
 import {volumeScore} from "../lib/qualify.js";
 import {publicDnsRecords} from "../lib/scrape.js";
+import {dataWorksheets} from "../lib/screen-import.js";
 import * as XLSX from "xlsx";
 import {readFileSync,existsSync,mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -163,7 +164,8 @@ test("DNS64 answers allow matching public IPv4 and keep private or unsupported a
   assert.deepEqual(publicDnsRecords([translation,publicAddress]),[publicAddress]);
   assert.deepEqual(publicDnsRecords([v6("2606:4700::1111"),publicAddress]),[v6("2606:4700::1111"),publicAddress]);
   assert.throws(()=>publicDnsRecords([translation]),/Blocked address/);
-  assert.throws(()=>publicDnsRecords([translation,v4("1.2.3.4")]),/Blocked address/);
+  assert.deepEqual(publicDnsRecords([translation,v4("1.2.3.4")]),[v4("1.2.3.4")]);
+  assert.throws(()=>publicDnsRecords([publicAddress,v6("64:ff9b::a00:1")]),/Blocked address/);
   assert.throws(()=>publicDnsRecords([publicAddress,translation,v4("127.0.0.1")]),/Blocked address/);
   assert.throws(()=>publicDnsRecords([v6("64:ff9b::a00:1"),v4("10.0.0.1")]),/Blocked address/);
   assert.throws(()=>publicDnsRecords([publicAddress,v6("::ffff:127.0.0.1")]),/Blocked address/);
@@ -180,4 +182,36 @@ test("a branded event homepage can explicitly identify itself as the host",async
   assert.equal((await evaluateEvidence([other],{mode:"rules"})).organizer,null);
   const report=pageEvidence(make(site,"<title>Media Outlet | Technology Conference</title><body>At the event hosted by Another Organisation, Media Outlet provided coverage.</body>"));
   assert.equal((await evaluateEvidence([report],{mode:"rules"})).organizer,null);
+});
+
+test("a failed homepage can recover on a canonical alias, while access restrictions and foreign redirects stay separate",async()=>{
+  const calls=[];
+  const fetchPage=async url=>{calls.push(url);return url===site?{ok:false,url,code:0,err:"Domain not found (DNS)"}:make(url,"<body>We organise exhibitions</body>");};
+  const recovered=await jobScan(site,{mode:"rules",fetchPage,render:false});
+  assert.equal(recovered.organizer,true);assert.equal(calls.length,2);assert.equal(new URL(calls[1]).hostname,"www.organiser.test");
+  let count=0;const denied=await jobScan(site,{mode:"rules",fetchPage:async url=>{count++;return {ok:false,url,code:403,err:"HTTP 403"};},render:false});
+  assert.equal(denied.failed,true);assert.equal(count,1);
+  const redirected=await jobScan(site,{mode:"rules",fetchPage:async()=>make("https://someone-else.test/","<body>We organise exhibitions</body>"),render:false});
+  assert.equal(redirected.organizer,null);assert.equal(redirected.pageEvidence[0].external,true);
+});
+test("a first-party conference edition and registration evidence capture an upcoming event",async()=>{
+  const page=pageEvidence(make(site,"<title>Example Technology Summit 2099 | 12 May</title><body>Register now. Become a sponsor. Meet technology leaders.</body>"));
+  const result=await evaluateEvidence([page],{mode:"rules",now:new Date("2026-12-21")});
+  assert.equal(result.organizer,true);assert.equal(result.upcomingEvents[0].date,"12 May 2099");assert.equal(result.fields.event_category,"Summit");
+  const provider=pageEvidence(make(site,"<title>Exhibition stall design and fabrication company</title><body>We build client booths for conferences.</body>"));
+  assert.equal((await evaluateEvidence([provider],{mode:"rules"})).organizer,false);
+});
+test("workbook detection prefers website URLs over social links and excludes an empty format example",()=>{
+  const sheets={Mixed:[["URL","Other"],["https://first.test/","x"]],Clean:[["Business One","second.test","http://second.test/","https://linkedin.com/company/second"]],Format:[["Website URL"],["https://example.test/"]]};
+  const info=dataWorksheets(sheets);assert.deepEqual(info.map(x=>x.name),["Mixed","Clean"]);assert.equal(info[1].column,2);assert.equal(normalize(info.flatMap(x=>x.values)).urls.length,2);
+  const workbookPath=new URL("../data/ICP.xlsx",import.meta.url);
+  if(existsSync(workbookPath)){const wb=XLSX.read(readFileSync(workbookPath));const sheets=Object.fromEntries(wb.SheetNames.map(n=>[n,XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:""})]));assert.equal(normalize(dataWorksheets(sheets).flatMap(x=>x.values)).urls.length,1310);}
+});
+test("review reason filters, sales prioritisation and stage export use the same results",()=>{
+  const rows=[{url:"https://a.test",status:"done",r:{organizer:true,stage:"New",score:85,fields:{}}},{url:"https://b.test",status:"done",r:{organizer:true,stage:"Ready",score:20,fields:{email:"b@b.test"},upcomingEvents:[{name:"Expo"}]}},{url:"https://c.test",status:"failed",error:"Domain not found",r:{errorCategory:"dns"}}];
+  const job={job:{fields:["email"]},rows};
+  assert.equal(pageResults(job,resultQuery(new URLSearchParams({view:"sales"}))).rows[0].url,rows[1].url);
+  assert.equal(pageResults(job,resultQuery(new URLSearchParams({view:"sales",stage:"Ready"}))).totalMatching,1);
+  assert.equal(pageResults(job,resultQuery(new URLSearchParams({view:"review",failure:"dns"}))).rows[0].url,rows[2].url);
+  assert.ok(exportRows(job,"organizers").head.includes("sales_stage"));
 });

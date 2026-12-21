@@ -28,19 +28,26 @@ async function processTask(task){
     console.error("Could not persist result; task will be recovered after its lease expires:",e.code||e.name);
   }
 }
+const running=new Set();
+function startTask(task){
+  const pending=processTask(task).finally(()=>running.delete(pending));
+  running.add(pending);
+}
 try{
   console.log("WarpBay screening worker, concurrency",concurrency,job||"all jobs");
   while(!stopping&&Date.now()<deadline){
+    if(running.size>=concurrency){await Promise.race(running);continue;}
     let tasks;
     try{
-      tasks=await db.claim(concurrency,job);
-      if(!tasks.length&&job){const current=await db.read(job);if(!current||!current.counts.waiting||current.state==="paused")break;}
+      tasks=await db.claim(concurrency-running.size,job);
+      if(!tasks.length&&job&&!running.size){const current=await db.read(job);if(!current||!current.counts.waiting||current.state==="paused")break;}
     }catch(e){
       console.error("Queue temporarily unavailable:",e.code||e.name);
       if(once)throw e;
       await wait(5000);continue;
     }
-    if(!tasks.length){if(once)break;await wait(1000);continue;}
-    await Promise.all(tasks.map(processTask));
+    if(tasks.length){for(const task of tasks)startTask(task);continue;}
+    if(once&&!running.size)break;
+    await Promise.race([wait(1000),...running]);
   }
-}finally{await closeScreenBrowser();await db.close();}
+}finally{await Promise.allSettled(running);await closeScreenBrowser();await db.close();}

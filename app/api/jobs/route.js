@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx";
 import {queue} from "../../../lib/screen-storage.js";
-import {normalize,MAX_URLS,FIELDS,MODES,exportRows,resultQuery,pageResults,label} from "../../../lib/screen-shared.js";
+import {normalize,MAX_URLS,FIELDS,MODES,exportRows,resultQuery,pageResults,label,FAILURE_CATEGORIES,SALES_STAGES} from "../../../lib/screen-shared.js";
 import {listJobs as legacyList,readJob as legacyRead} from "../../../lib/jobs.js";
 import {aiConfigured} from "../../../lib/screen-ai.js";
 import {evaluateEvidence} from "../../../lib/jobscan.js";
@@ -22,9 +22,10 @@ export async function GET(req) {
     if(sp.has("retry")){
       const kind=sp.get("retry");
       if(!["NULL","FAILED"].includes(kind))return fail("Invalid retry category");
-      if(db.retryUrls){const urls=await db.retryUrls(id,kind);if(urls!==null)return Response.json({urls});}
+      const failure=kind==="FAILED"&&Object.hasOwn(FAILURE_CATEGORIES,sp.get("failure"))?sp.get("failure"):"";
+      if(db.retryUrls){const urls=await db.retryUrls(id,kind,failure);if(urls!==null)return Response.json({urls});}
       const jr=await db.read(id)||await legacy(id);if(!jr)return fail("Job not found",404);
-      return Response.json({urls:jr.rows.filter(row=>label(row)===kind).map(row=>row.url)});
+      return Response.json({urls:jr.rows.filter(row=>label(row)===kind&&(!failure||row.r?.errorCategory===failure)).map(row=>row.url)});
     }
     if(sp.has("resultPage")){
       const options=resultQuery(sp);
@@ -66,7 +67,7 @@ export async function POST(req) {
         const row=jr.rows.find(r=>r.url===body.url&&r.status==="done");if(!row)return fail("Result not found",404);
         let result;
         if(body.action==="stage"){
-          if(row.r.organizer!==true||!["New","Researching","Ready","Contacted","Replied","Closed"].includes(body.stage))return fail("Invalid sales stage");
+          if(row.r.organizer!==true||!SALES_STAGES.includes(body.stage))return fail("Invalid sales stage");
           result={...row.r,stage:body.stage};
         }else{
           const evidence=await db.evidence(body.id,body.url);if(!evidence.length)return fail("No stored evidence to evaluate");

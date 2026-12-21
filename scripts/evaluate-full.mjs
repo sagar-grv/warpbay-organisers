@@ -1,0 +1,112 @@
+import {readFileSync,appendFileSync,existsSync,mkdirSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {performance} from 'node:perf_hooks';
+import * as XLSX from 'xlsx';
+import {normalize,FIELDS} from '../lib/screen-shared.js';
+import {jobScan,evaluateEvidence} from '../lib/jobscan.js';
+import {closeScreenBrowser} from '../lib/screen-crawl.js';
+
+const dir=new URL('../data/evaluation/full-icp/',import.meta.url);
+mkdirSync(dir,{recursive:true});
+const workbook=XLSX.read(readFileSync(new URL('../data/ICP.xlsx',import.meta.url)));
+const csvWorkbook=XLSX.read(readFileSync(new URL('../data/ICP - Clean Data.csv',import.meta.url)));
+const mixed=XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]);
+const clean=XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[1]],{header:1}).slice(1);
+const csv=XLSX.utils.sheet_to_json(csvWorkbook.Sheets[csvWorkbook.SheetNames[0]],{header:1}).slice(1);
+const domains=new Map();
+const invalid=[];
+function add(value,source,label) {
+  const url=normalize([value]).urls[0];if(!url){if(value)invalid.push({source,value});return;}
+  const domain=new URL(url).hostname.replace(/^www\./,"");
+  const current=domains.get(domain)||{domain,url,sources:[],labels:[],split:parseInt(createHash('sha256').update(domain).digest('hex').slice(0,4),16)%5===0?'holdout':'development'};
+  if(!current.sources.includes(source))current.sources.push(source);
+  if(label&&!current.labels.includes(label))current.labels.push(label);
+  domains.set(domain,current);
+}
+for(const row of mixed)add(row.URL,'mixed',row.Verdict);
+for(const row of clean)add(row[2],'clean','Clean');
+for(const row of csv)add(row[2],'csv','Clean');
+const entries=[...domains.values()];
+const manifest={inputRows:{mixed:mixed.length,clean:clean.length,csv:csv.length},unique:entries.length,invalid,entries};
+writeFileSync(new URL('manifest.json',dir),JSON.stringify(manifest,null,2));
+const recordsFile=new URL('crawl-results.jsonl',dir);
+function readRecords(){if(!existsSync(recordsFile))return [];return readFileSync(recordsFile,'utf8').split('\n').filter(Boolean).map(line=>JSON.parse(line));}
+if(!process.argv.includes('--report-only')) {
+  const recovery=process.argv.includes('--recover');
+  const saved=new Map(readRecords().map(r=>[r.domain,r]));
+  const known=new Set(saved.keys());
+  const recoveryFile=new URL('recovery-attempts.jsonl',dir);
+  const attempted=new Set(existsSync(recoveryFile)?readFileSync(recoveryFile,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line).domain):[]);
+  const recoverable=e=>{const old=saved.get(e.domain)?.result;return old?.failed&&(['blocked','network','timeout'].includes(old.errorCategory)||(old.errorCategory==='dns'&&!/not found/i.test(old.error))||(old.errorCategory==='http'&&/HTTP 5\d\d/.test(old.error)));};
+  const pending=recovery?entries.filter(e=>recoverable(e)&&!attempted.has(e.domain)):entries.filter(e=>!known.has(e.domain));
+  // Interleave development and holdout; every URL is screened, regardless of its label.
+  const workers=Math.max(1,Math.min(20,Number(process.env.ICP_CONCURRENCY)||14));
+  let next=0,completed=recovery?0:known.size,successful=0,failed=0;
+  const total=recovery?pending.length:entries.length;
+  const start=performance.now();
+  console.log(`${recovery?"Recovery":"Full ICP"}: ${total} websites; ${workers} concurrent sites.`);
+  async function work(){
+    while(next<pending.length){
+      const entry=pending[next++];let result;
+      try {result=await jobScan(entry.url,{depth:2,mode:'rules',fields:FIELDS.map(f=>f[0])});}
+      catch(e){result={failed:true,error:String(e.message).slice(0,200),errorCategory:'processing',pageEvidence:[]};}
+      if(recovery){
+        const prior=saved.get(entry.domain).result;
+        appendFileSync(recoveryFile,JSON.stringify({domain:entry.domain,previousError:prior.error,failed:!!result.failed,error:result.error||""})+'\n');
+        if(!result.failed)appendFileSync(recordsFile,JSON.stringify({...entry,recoveredFrom:prior.error,result})+'\n');
+      }else appendFileSync(recordsFile,JSON.stringify({...entry,result})+'\n');
+      completed++;if(result.failed)failed++;else successful++;
+      if(completed%10===0||completed===total)console.log(JSON.stringify({completed,total,successful,failed,minutes:Math.round((performance.now()-start)/600)/100}));
+    }
+  }
+  try{await Promise.all(Array.from({length:workers},()=>work()));}finally{await closeScreenBrowser();}
+}
+const stored=readRecords();
+const results=[];
+const recordMap=new Map(stored.map(r=>[r.domain,r]));
+for(const entry of entries){
+  const stored=recordMap.get(entry.domain); if(!stored)continue;
+  const old=stored.result;
+  // Re-evaluation uses the same stored pages, so tuning the classifier never repeats the crawl.
+  const updated=old.pageEvidence?.length&&!old.failed?await evaluateEvidence(old.pageEvidence,{mode:'rules',fields:FIELDS.map(f=>f[0])}):old;
+  const pages=old.pageEvidence||[];
+  results.push({...entry,result:updated,original:old.organizer??null,recoveredFrom:stored.recoveredFrom||"",elapsedMs:old.durationMs||0,rendered:old.rendered||false,readPages:pages.filter(p=>!p.error&&!p.external&&p.text?.trim()).length,pages});
+}
+function summarize(rows){
+  const counts={verified:0,notOrganizer:0,review:0,failed:0,readable:0,redirectOrEmpty:0,contact:0,upcoming:0};const failures={};const coverage={};
+  for(const r of rows){const o=r.result;if(o.failed){counts.failed++;const category=o.errorCategory||'unknown';failures[category]=(failures[category]||0)+1;}else if(o.organizer===true)counts.verified++;else if(o.organizer===false)counts.notOrganizer++;else counts.review++;
+    if(r.readPages)counts.readable++;else if(!o.failed)counts.redirectOrEmpty++;
+    if(o.fields?.email||o.fields?.phone)counts.contact++;if(o.upcomingEvents?.length)counts.upcoming++;
+    for(const [key,value] of Object.entries(o.fields||{}))if(value)coverage[key]=(coverage[key]||0)+1;
+  }
+  return {total:rows.length,...counts,failureCategories:failures,fieldCoverage:coverage};
+}
+function metrics(rows){
+  const label=r=>r.labels.includes('Clean')&&r.labels.includes('No')?null:r.labels.includes('Clean')||r.labels.includes('Yes')?true:r.labels.includes('No')?false:null;
+  const count={tp:0,fp:0,tn:0,fn:0,positiveReview:0,negativeReview:0,positiveFailed:0,negativeFailed:0};
+  for(const r of rows){const expected=label(r);if(expected===null)continue;const result=r.result;if(result.failed)count[expected?'positiveFailed':'negativeFailed']++;else if(result.organizer===null)count[expected?'positiveReview':'negativeReview']++;else count[expected?(result.organizer?'tp':'fn'):(result.organizer?'fp':'tn')]++;}
+  const positives=count.tp+count.fn+count.positiveReview+count.positiveFailed;
+  return {...count,positives,precision:count.tp+count.fp?count.tp/(count.tp+count.fp):null,recall:positives?count.tp/positives:null};
+}
+const priorMap=new Map();for(const row of stored)if(!priorMap.has(row.domain))priorMap.set(row.domain,row);
+const baseline=results.map(r=>{const result=priorMap.get(r.domain).result;return {...r,result,readPages:(result.pageEvidence||[]).filter(p=>!p.error&&!p.external&&p.text?.trim()).length};});
+const summary={expected:entries.length,completed:results.length,recovered:results.filter(r=>r.recoveredFrom).length,baseline:{all:summarize(baseline),reference:metrics(baseline),holdout:metrics(baseline.filter(r=>r.split==='holdout'))},inputRows:manifest.inputRows,invalid:invalid.length,all:summarize(results),clean:summarize(results.filter(r=>r.labels.includes('Clean'))),mixed:summarize(results.filter(r=>r.sources.includes('mixed'))),reference:{all:metrics(results),holdout:metrics(results.filter(r=>r.split==='holdout')),development:metrics(results.filter(r=>r.split==='development'))},note:'Historical labels are provisional; conflicting clean vs No labels excluded. Failed and unverified positives count against recall. No live AI provider used.'};
+writeFileSync(new URL('summary.json',dir),JSON.stringify(summary,null,2));
+const safe=v=>{const text=String(v??"");return /^[=+\-@\t\r]/.test(text)?"'"+text:text;};
+const esc=v=>'"'+safe(v).replaceAll('"','""')+'"';
+const columns=['URL','Reference labels','Validation split','Result','Reason','Failure category','Readable pages','Recovered after initial failure',...FIELDS.map(f=>f[1]),'Confidence','ICP score','Source URLs','Supporting evidence'];
+const dataRows=results.map(r=>{const o=r.result;const status=o.failed?'Failed':o.organizer===true?'Verified':o.organizer===false?'Not organiser':'Needs review';return [r.url,r.labels.join(' / '),r.split,status,o.error||o.reason,o.errorCategory||'',r.readPages,r.recoveredFrom,...FIELDS.map(([key])=>o.fields?.[key]||''),o.confidence??'',o.score??'',(o.evidence?.pages||[]).join(' | '),(o.evidence?.role||[]).map(e=>e.url+' '+e.excerpt).join(' | ')];});
+writeFileSync(new URL('results.csv',dir),'\ufeff'+[columns,...dataRows].map(row=>row.map(esc).join(',')).join('\r\n'));
+const report=XLSX.utils.book_new();
+const overview=[['Full ICP screening evaluation',''],['Input mixed rows',manifest.inputRows.mixed],['Input clean rows',manifest.inputRows.clean],['Unique submitted sites',entries.length],['Completed attempts',results.length],['Technical failures recovered',summary.recovered],['Readable own-site content',summary.all.readable],['Verified organisers',summary.all.verified],['Not organisers',summary.all.notOrganizer],['Needs review',summary.all.review],['Failed',summary.all.failed],['Verified reference precision',summary.reference.all.precision],['Reference recall (including unresolved/failed)',summary.reference.all.recall],['Holdout reference precision',summary.reference.holdout.precision],['Holdout reference recall',summary.reference.holdout.recall],['Baseline reference precision',summary.baseline.reference.precision],['Baseline reference recall',summary.baseline.reference.recall],['Reference note',summary.note]];
+const addSheet=(name,rows)=>{
+  const sheet=XLSX.utils.aoa_to_sheet(rows.map(row=>row.map(value=>typeof value==='number'?value:safe(value).slice(0,32000))));
+  sheet['!cols']=rows[0].map((value,index)=>({wch:index===0?40:index===4?44:Math.min(26,Math.max(14,String(value).length+2))}));
+  if(rows.length>1)sheet['!autofilter']={ref:XLSX.utils.encode_range({s:{r:0,c:0},e:{r:rows.length-1,c:rows[0].length-1}})};
+  XLSX.utils.book_append_sheet(report,sheet,name);
+};
+addSheet('Summary',overview);
+addSheet('All websites',[columns,...dataRows]);
+for(const [status,name] of [['Verified','Verified leads'],['Not organiser','Not organisers'],['Needs review','Needs review'],['Failed','Failed websites']])addSheet(name,[columns,...dataRows.filter(row=>row[3]===status)]);
+writeFileSync(new URL('ICP-full-results.xlsx',dir),XLSX.write(report,{type:'buffer',bookType:'xlsx'}));
+console.log(JSON.stringify(summary,null,2));

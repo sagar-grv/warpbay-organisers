@@ -1,14 +1,16 @@
 "use client";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {parse} from "./Importer";
-import {normalize,FIELDS,label,MAX_URLS,RESULT_PAGE_SIZE,RESULT_FILTERS,filterCategories} from "../lib/screen-shared";
+import {worksheetInfo,websiteValues,dataWorksheets} from "../lib/screen-import";
+import {normalize,FIELDS,label,MAX_URLS,RESULT_PAGE_SIZE,RESULT_FILTERS,filterCategories,FAILURE_CATEGORIES,SALES_STAGES} from "../lib/screen-shared";
 
 const CORE_FIELDS=["company","organiser","website","description","email","phone","address","country","state","city","event_category","events","event","event_date","event_venue","event_website","domain_match"];
 const DEPTHS=[[1,"Quick homepage","Homepage only"],[2,"Company and events","Homepage and relevant internal pages"],[3,"Linked sites","Internal pages and linked external homepages"]];
 const STATUS={TRUE:"Verified",FALSE:"Not an organiser",NULL:"Needs review",FAILED:"Failed",QUEUED:"Queued",RUNNING:"Screening",RETRY:"Retrying",CANCELLED:"Cancelled"};
-const STAGES=["New","Researching","Ready","Contacted","Replied","Closed"];
+const STAGES=SALES_STAGES;
 const PAGE_SIZE=RESULT_PAGE_SIZE;
 const EMPTY=[];
+const ALL_SHEETS="__all_data_sheets__";
 const FILTERS=RESULT_FILTERS;
 
 async function api(path,options={}){
@@ -30,16 +32,14 @@ function Input({onCreate,onCancel,aiAvailable,initial}){
   const [mode,setMode]=useState(initial?.mode||"hybrid"),[conditions,setConditions]=useState(initial?.conditions||"");
   const [fields,setFields]=useState(initial?.fields?.length?initial.fields:CORE_FIELDS);
   const [msg,setMsg]=useState(""),[busy,setBusy]=useState(false);
-  const rows=sheets[sheet]||EMPTY;
-  const raw=useMemo(()=>rows.length?rows.slice(header?1:0).map(r=>String(r[column]||"")).filter(Boolean):pasted.split(/[\r\n,;\s]+/).filter(Boolean),[rows,header,column,pasted]);
+  const sheetsInfo=useMemo(()=>dataWorksheets(sheets),[sheets]);
+  const rows=useMemo(()=>sheet===ALL_SHEETS?EMPTY:worksheetInfo(sheets[sheet]||EMPTY).rows,[sheet,sheets]);
+  const raw=useMemo(()=>sheet===ALL_SHEETS?sheetsInfo.flatMap(info=>info.values):rows.length?websiteValues({rows,column,header}):pasted.split(/[\r\n,;\s]+/).filter(Boolean),[sheet,sheetsInfo,rows,header,column,pasted]);
   const preview=useMemo(()=>normalize(raw),[raw]);
 
   function choose(data,key){
-    const records=data[key]||[],head=records[0]||[];
-    const detected=head.findIndex(value=>/(^|\s)(website|url|domain|site)(\s|$)/i.test(String(value).trim()));
-    const candidate=records.find(r=>r.some(v=>normalize([String(v)]).urls.length))||head;
-    const guessed=candidate.findIndex(v=>normalize([String(v)]).urls.length);
-    setSheets(data);setSheet(key);setColumn(detected>=0?detected:Math.max(0,guessed));setHeader(detected>=0);
+    const info=worksheetInfo(data[key]||EMPTY);
+    setSheets(data);setSheet(key);setColumn(info.column);setHeader(info.header);
   }
 
   async function pick(file){
@@ -51,7 +51,7 @@ function Input({onCreate,onCancel,aiAvailable,initial}){
         data=Object.fromEntries(wb.SheetNames.map(n=>[n,X.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:""})]));
       }else data={[file.name]:parse(await file.text())};
       if(!Object.keys(data).length)throw new Error("No sheets found");
-      choose(data,Object.keys(data)[0]);setName(file.name.replace(/\.\w+$/,""));setPasted("");setMsg("");
+      const detected=dataWorksheets(data);choose(data,detected.length>1?ALL_SHEETS:detected[0]?.name||Object.keys(data)[0]);setName(file.name.replace(/\.\w+$/,""));setPasted("");setMsg("");
     }catch(e){setMsg("Could not read file: "+e.message);}
   }
 
@@ -71,11 +71,11 @@ function Input({onCreate,onCancel,aiAvailable,initial}){
       <section className="card screen-panel">
         <h2>Websites</h2><p className="vs">Upload a CSV or Excel list, or paste website addresses.</p>
         <div className="focus-upload"><input className="focus-file-input" id="screen-file" type="file" accept=".csv,.xlsx,.xls" onChange={e=>pick(e.target.files[0])}/><label className="btn focus-file" htmlFor="screen-file">Upload CSV or Excel file</label></div>
-        {rows.length>0?<div className="screen-form">
-          <label>Worksheet<select value={sheet} onChange={e=>choose(sheets,e.target.value)}>{Object.keys(sheets).map(n=><option key={n}>{n}</option>)}</select></label>
-          <label>Website column<select value={column} onChange={e=>setColumn(+e.target.value)}>{Array.from({length:Math.max(...rows.slice(0,10).map(r=>r.length),1)},(_,i)=><option key={i} value={i}>{header?String(rows[0]?.[i]||"Column "+(i+1)):"Column "+(i+1)}</option>)}</select></label>
-          <label><input type="checkbox" checked={header} onChange={e=>setHeader(e.target.checked)}/> First row contains headers</label>
-          <button className="btn" onClick={()=>setSheets({})}>Clear file</button>
+        {Object.keys(sheets).length>0?<div className="screen-form">
+          <label>Worksheet<select value={sheet} onChange={e=>choose(sheets,e.target.value)}>{sheetsInfo.length>1&&<option value={ALL_SHEETS}>All data worksheets ({sheetsInfo.length})</option>}{Object.keys(sheets).map(n=><option key={n}>{n}</option>)}</select></label>
+          {sheet===ALL_SHEETS?<p className="vs">{sheetsInfo.map(info=>`${info.name.trim()} — ${number(info.valid)} websites`).join(" · ")}</p>:<><label>Website column<select value={column} onChange={e=>setColumn(+e.target.value)}>{Array.from({length:Math.max(...rows.slice(0,10).map(r=>r.length),1)},(_,i)=><option key={i} value={i}>{header?String(rows[0]?.[i]||"Column "+(i+1)):"Column "+(i+1)}</option>)}</select></label>
+          <label><input type="checkbox" checked={header} onChange={e=>setHeader(e.target.checked)}/> First row contains headers</label></>}
+          <button className="btn" onClick={()=>{setSheets({});setSheet("");}}>Clear file</button>
         </div>:<textarea aria-label="Website addresses" rows={8} value={pasted} onChange={e=>setPasted(e.target.value)} placeholder={"example.com\nhttps://another-company.com"}/>}
         <div className="screen-preview"><b>{number(preview.urls.length)} valid websites</b><span>{number(preview.dup)} duplicates · {number(preview.bad)} invalid</span></div>
         {preview.urls.slice(0,5).map(u=><div className="screen-url" key={u}>{u}</div>)}
@@ -142,7 +142,7 @@ function Evidence({id,row,onClose,onReview}){
     <h3>Why this classification?</h3>
     {row.r?.evidence?.role?.length?row.r.evidence.role.map((e,i)=><div className="focus-quote" key={i}><a href={e.url} target="_blank" rel="noreferrer">{e.url}</a><p>{e.excerpt}</p></div>):<p className="vs">No conclusive role evidence was extracted.</p>}
     <h3>Crawled sources</h3>
-    {loading?<p className="vs">Loading source evidence…</p>:pages.length?pages.map((p,i)=><details key={i}><summary>{p.external?"External · ":"Own · "}{p.url}</summary><small>{p.httpStatus} · {p.fetchedAt}</small><p className="screen-excerpt">{p.error||p.text}</p></details>):<p className="vs">No stored source pages.</p>}
+    {loading?<p className="vs">Loading source evidence…</p>:pages.length?pages.map((p,i)=><details key={i}><summary>{p.external?"External · ":"Own · "}{p.url}</summary><small>{p.error?FAILURE_CATEGORIES[p.errorCategory]||"Request failed":p.text?.trim()?"Page read":"No readable text"}{p.httpStatus?" · HTTP "+p.httpStatus:""} · {p.fetchedAt}</small><p className="screen-excerpt">{p.error||p.text}</p></details>):<p className="vs">No stored source pages.</p>}
     {row.status==="done"&&<div className="screen-form"><h3>Review classification</h3><label>Decision<select value={classification} onChange={e=>setClassification(e.target.value)}><option value="true">Verified organiser</option><option value="false">Not an organiser</option><option value="null">Needs review</option></select></label><label>Reason<textarea placeholder="Explain the evidence behind your decision" value={reason} onChange={e=>setReason(e.target.value)}/></label><div className="bar"><button className="btn" disabled={saving} onClick={()=>review("reclassify")}>Re-evaluate stored pages</button><button className="btn pri" disabled={saving||!reason.trim()} onClick={()=>review("review")}>Save review</button></div></div>}
     {error&&<p role="alert">{error}</p>}
   </aside></div>;
@@ -194,7 +194,7 @@ export default function Jobs(){
     return()=>{active=false;clearTimeout(delay);controller.abort();clearInterval(interval);};
   },[id,queryKey,revision]);
 
-  const changeFilter=(key,value)=>{setFilters(f=>({...f,[key]:value}));setPage(0);};
+  const changeFilter=(key,value)=>{setFilters(f=>({...f,[key]:value,...(key==="failure"&&value?{category:"FAILED"}:key==="category"&&value!=="FAILED"?{failure:""}:{})}));setPage(0);};
   const changeView=tab=>{setView(tab);setFilters(FILTERS);setPage(0);setEvidence(null);};
   const select=jobId=>{setId(jobId);setDetail(null);changeView("results");};
   const create=(prefill=null)=>{setId("");setDetail(null);setInitial(prefill);changeView("new");setMsg("");};
@@ -212,7 +212,7 @@ export default function Jobs(){
   async function retry(kind){
     setBusy(true);
     try{
-      const {urls}=await api("/api/jobs?"+new URLSearchParams({id,retry:kind}));
+      const {urls}=await api("/api/jobs?"+new URLSearchParams({id,retry:kind,failure:kind==="FAILED"?filters.failure:""}));
       if(!urls.length)return;
       create({name:detail.job.name+(kind==="FAILED"?" — retry failed":" — deeper review"),urls,depth:kind==="NULL"?Math.min(3,Number(detail.job.depth)+1):Number(detail.job.depth),mode:detail.job.mode,conditions:detail.job.conditions,fields:detail.job.fields});
     }catch(e){setMsg(e.message);}finally{setBusy(false);}
@@ -244,10 +244,10 @@ export default function Jobs(){
     <div className="focus-tabbar" aria-label="Job results views">{[["results","All results",detail.job.total],["review","Review",detail.counts.unverified+detail.counts.failed],["sales","Sales leads",detail.counts.organizer]].map(([tab,title,count])=><button className={view===tab?"active":""} aria-label={title+" "+count} aria-pressed={view===tab} key={tab} onClick={()=>changeView(tab)}>{title} <small>{number(count)}</small></button>)}</div>
     <section className="card screen-panel focus-result-panel">
       <div className="screen-toolbar"><div><h2>{view==="sales"?"Verified sales leads":view==="review"?"Review queue":"Job results"}</h2><span className="vs">{ready?number(totalMatching)+" matching websites":"Loading results…"}</span></div><ExportControl key={view} id={id} view={view}/></div>
-      {view==="review"&&<div className="focus-notice focus-review-actions"><span>Verify ambiguous cases using evidence, or create a separate retry job.</span><div className="bar">{detail.counts.unverified>0&&Number(detail.job.depth)<3&&<button className="btn" disabled={busy} onClick={()=>retry("NULL")}>Screen unverified at next depth</button>}{detail.counts.failed>0&&<button className="btn" disabled={busy} onClick={()=>retry("FAILED")}>Retry failed websites</button>}</div></div>}
-      <div className="screen-filters focus-filters"><input aria-label="Search company or website" placeholder="Search company or website" value={filters.search} onChange={e=>changeFilter("search",e.target.value)}/>{allowed.length>1&&<select aria-label="Classification" value={filters.category} onChange={e=>changeFilter("category",e.target.value)}>{allowed.map(c=><option key={c} value={c}>{STATUS[c]||c}</option>)}</select>}<label><input type="checkbox" checked={filters.contacts} onChange={e=>changeFilter("contacts",e.target.checked)}/> With contact</label><label><input type="checkbox" checked={filters.upcoming} onChange={e=>changeFilter("upcoming",e.target.checked)}/> Upcoming events</label><button className="btn" onClick={()=>{setFilters(FILTERS);setPage(0);}}>Reset</button></div>
+      {view==="review"&&<div className="focus-notice focus-review-actions"><span>Verify ambiguous cases using evidence, or create a separate retry job.</span><div className="bar">{detail.counts.unverified>0&&Number(detail.job.depth)<3&&<button className="btn" disabled={busy} onClick={()=>retry("NULL")}>Screen unverified at next depth</button>}{detail.counts.failed>0&&<button className="btn" disabled={busy} onClick={()=>retry("FAILED")}>{filters.failure?"Retry matching failures":"Retry failed websites"}</button>}</div></div>}
+      <div className="screen-filters focus-filters"><input aria-label="Search company or website" placeholder="Search company or website" value={filters.search} onChange={e=>changeFilter("search",e.target.value)}/>{allowed.length>1&&<select aria-label="Classification" value={filters.category} onChange={e=>changeFilter("category",e.target.value)}>{allowed.map(c=><option key={c} value={c}>{STATUS[c]||c}</option>)}</select>}{view==="review"&&<select aria-label="Failure reason" value={filters.failure} onChange={e=>changeFilter("failure",e.target.value)}><option value="">All failure reasons</option>{Object.entries(FAILURE_CATEGORIES).map(([value,title])=><option key={value} value={value}>{title}</option>)}</select>}{view==="sales"&&<select aria-label="Sales stage filter" value={filters.stage} onChange={e=>changeFilter("stage",e.target.value)}><option value="">All sales stages</option>{STAGES.map(stage=><option key={stage}>{stage}</option>)}</select>}<label><input type="checkbox" checked={filters.contacts} onChange={e=>changeFilter("contacts",e.target.checked)}/> With contact</label><label><input type="checkbox" checked={filters.upcoming} onChange={e=>changeFilter("upcoming",e.target.checked)}/> Upcoming events</label><button className="btn" onClick={()=>{setFilters(FILTERS);setPage(0);}}>Reset</button></div>
       <details className="focus-advanced focus-filter-details"><summary>More filters</summary><div className="screen-filters"><input aria-label="Location" placeholder="Country, state or city" value={filters.geo} onChange={e=>changeFilter("geo",e.target.value)}/><input aria-label="Event category" placeholder="Event category" value={filters.event} onChange={e=>changeFilter("event",e.target.value)}/><input type="number" min="0" max="100" aria-label="Minimum ICP score" placeholder="Min ICP score" value={filters.minScore} onChange={e=>changeFilter("minScore",e.target.value)}/><input type="number" min="0" max="100" aria-label="Minimum confidence" placeholder="Min confidence" value={filters.minConfidence} onChange={e=>changeFilter("minConfidence",e.target.value)}/></div></details>
-      <div className="screen-table-scroll"><table className="screen-table focus-results"><thead><tr>{["Company / website","Classification","Business contact","Upcoming event","ICP",view==="sales"?"Stage and next action":"Reason","Evidence"].map(t=><th scope="col" key={t}>{t}</th>)}</tr></thead><tbody>{results.map(row=><tr key={row.url}><td><b>{row.r?.fields?.company||row.url}</b><small><a href={row.url} target="_blank" rel="noreferrer">{row.url}</a></small></td><td><Status row={row}/></td><td>{row.r?.fields?.email||"—"}<small>{row.r?.fields?.phone}</small></td><td>{row.r?.upcomingEvents?.length?row.r.upcomingEvents.map((e,i)=><div key={i}>{e.name}<small>{e.date}</small></div>):row.r?.fields?.event||"—"}</td><td>{row.r?.score??"—"}<small>Confidence {row.r?.confidence??"—"}</small></td><td>{view==="sales"?<><select aria-label={"Sales stage for "+row.url} value={row.r?.stage||"New"} onChange={e=>stage(row,e.target.value)}>{STAGES.map(t=><option key={t}>{t}</option>)}</select><small>{row.r?.fields?.email||row.r?.fields?.phone?"Review business contact and prepare outreach":"Find an organiser contact before outreach"}</small><small>{row.r?.upcomingEvents?.length?"Explore registration and matchmaking fit":"Confirm upcoming event fit"}</small></>:row.r?.reason||row.error||"Waiting for worker"}</td><td><button className="btn" onClick={()=>setEvidence(row)}>View</button></td></tr>)}</tbody></table></div>
+      <div className="screen-table-scroll"><table className="screen-table focus-results"><thead><tr>{["Company / website","Classification","Business contact","Upcoming event","ICP",view==="sales"?"Stage and next action":"Reason","Evidence"].map(t=><th scope="col" key={t}>{t}</th>)}</tr></thead><tbody>{results.map(row=><tr key={row.url}><td><b>{row.r?.fields?.company||row.r?.fields?.organiser||row.url}</b><small><a href={row.url} target="_blank" rel="noreferrer">{row.url}</a></small></td><td><Status row={row}/></td><td>{row.r?.fields?.email||"—"}<small>{row.r?.fields?.phone}</small></td><td>{row.r?.upcomingEvents?.length?row.r.upcomingEvents.map((e,i)=><div key={i}>{e.name}<small>{e.date}</small></div>):row.r?.fields?.event||"—"}</td><td>{row.r?.score??"—"}<small>Confidence {row.r?.confidence??"—"}</small></td><td>{view==="sales"?<><select aria-label={"Sales stage for "+row.url} value={row.r?.stage||"New"} onChange={e=>stage(row,e.target.value)}>{STAGES.map(t=><option key={t}>{t}</option>)}</select><small>{row.r?.fields?.email||row.r?.fields?.phone?"Review business contact and prepare outreach":"Find an organiser contact before outreach"}</small><small>{row.r?.upcomingEvents?.length?"Explore registration and matchmaking fit":"Confirm upcoming event fit"}</small></>:row.r?.reason||row.error||"Waiting for worker"}</td><td><button className="btn" onClick={()=>setEvidence(row)}>View</button></td></tr>)}</tbody></table></div>
       {!ready&&<div className="focus-empty"><p role="status" className="vs">Loading matching results…</p></div>}{ready&&results.length===0&&<div className="focus-empty"><p className="vs">{view==="review"?"No unresolved or failed websites match.":view==="sales"?"Verified organisers appear here after screening.":"No matching results."}</p></div>}
       {ready&&pageCount>1&&<div className="screen-toolbar focus-pagination"><button className="btn" disabled={!currentPage} onClick={()=>setPage(currentPage-1)}>Previous</button><span>Page {currentPage+1} of {pageCount}</span><button className="btn" disabled={currentPage+1>=pageCount} onClick={()=>setPage(currentPage+1)}>Next</button></div>}
     </section>
