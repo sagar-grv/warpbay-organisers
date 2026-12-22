@@ -6,7 +6,7 @@ import {pageEvidence,combineEvidence,eventCategory} from "../lib/evidence.js";
 import {jobScan,evaluateEvidence} from "../lib/jobscan.js";
 import {openQueue} from "../lib/screen-queue.js";
 import {volumeScore} from "../lib/qualify.js";
-import {publicDnsRecords,scanOne} from "../lib/scrape.js";
+import {publicDnsRecords,resolvePublic,scanOne} from "../lib/scrape.js";
 import {dataWorksheets} from "../lib/screen-import.js";
 import * as XLSX from "xlsx";
 import {readFileSync,existsSync,mkdtempSync,rmSync} from "node:fs";
@@ -20,6 +20,17 @@ const make=(url,html)=>({url,html,ok:true,code:200});
 test("normalization deduplicates whole upload by domain, rejects invalid and credential URL",()=>{
   const r=normalize(["organiser.test","https://www.organiser.test/path?x=4","http://another.test","http://127.0.0.1","https://a:b@site.test","bad"]);
   assert.equal(r.urls.length,2);assert.equal(r.dup,1);assert.equal(r.bad,3);
+});
+test("DNS resolver fallback recovers public records when local and direct DNS fail",async()=>{
+  const missing=Object.assign(new Error("resolver unavailable"),{code:"ENOTFOUND"});let dohCalls=0;
+  const records=await resolvePublic("active.example",{lookup:async()=>{throw missing;},direct:async()=>[],doh:async()=>{dohCalls++;return {records:[{address:"93.184.216.34",family:4}],nxdomain:false};}});
+  assert.equal(dohCalls,1);assert.deepEqual(records,[{address:"93.184.216.34",family:4}]);
+});
+test("DNS fallback rejects private answers and only reports a missing domain after authoritative NXDOMAIN",async()=>{
+  const missing=Object.assign(new Error("resolver unavailable"),{code:"ENOTFOUND"});
+  await assert.rejects(resolvePublic("private.example",{lookup:async()=>{throw missing;},direct:async()=>[],doh:async()=>({records:[{address:"192.168.1.4",family:4}],nxdomain:false})}),/Blocked address/);
+  await assert.rejects(resolvePublic("unknown.example",{lookup:async()=>{throw missing;},direct:async()=>[],doh:async()=>({records:[],nxdomain:true})}),error=>error.code==="ENOTFOUND"&&/Domain not found/.test(error.message));
+  await assert.rejects(resolvePublic("unknown.example",{lookup:async()=>{throw missing;},direct:async()=>[],doh:async()=>{throw new Error("resolver connection failed");}}),error=>error.code==="EAI_AGAIN"&&/unavailable/.test(error.message));
 });
 test("role uses explicit evidence, keeps venue mentions and conflicting roles separate",()=>{
   assert.equal(classifyRole([{url:site,text:"We organise conferences at the exhibition centre"}]).organizer,true);
