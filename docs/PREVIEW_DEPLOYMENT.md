@@ -18,4 +18,5 @@ Create the screening tables with supabase/screening.sql. When using an existing 
 
 Run the worker with the same restricted connection either on another machine or with the preview-branch scan workflow and its WARP_PREVIEW_DATABASE_URL secret. Set SCREEN_EXTERNAL_WORKER=1 when an independent worker is polling tasks. A GitHub dispatch token and explicit branch ref can be configured separately for automatic workflow dispatch.
 
-The preview branch workflow is manually triggered and scoped to the preview branch. Its auto-pilot production workflow is disabled outside main.
+The preview branch workflow is manually triggered and scoped to the preview branch. Its auto-pilot production workflow is disabled outside main. For a persistent hosted worker, use [the Cloud Run worker guide](CLOUD_RUN_WORKER.md); the worker exits after 15 idle seconds in the scheduled configuration so empty executions do not occupy the full run window.
+
