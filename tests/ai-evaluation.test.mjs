@@ -23,6 +23,7 @@ test("AI pilot selection is deterministic, balanced by label and split, and limi
   const selected=selectAiPilot(rows,8);
   assert.equal(selected.size,8);
   assert.deepEqual(selected,selectAiPilot(rows,8));
+  assert.deepEqual(selected,selectAiPilot([...rows,...rows],8));
   const chosen=rows.filter(x=>selected.has(x.domain));
   assert.equal(chosen.filter(x=>x.labels.includes("Clean")).length,4);
   assert.equal(chosen.filter(x=>x.labels.includes("No")).length,4);
