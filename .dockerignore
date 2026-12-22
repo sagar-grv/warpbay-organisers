@@ -1,0 +1,12 @@
+node_modules
+.next
+.vercel
+.git
+.local
+data
+.env*
+!.env.example
+docs/requirements
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

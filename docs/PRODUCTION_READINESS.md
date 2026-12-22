@@ -1,0 +1,25 @@
+# Production readiness status
+
+Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`, and the current preview branch through commit `63919543de0c37a001bff716422e78ad81003dcb`.
+
+## Implemented in the preview prototype
+
+- Job-specific screening, atomic task claims, retry leases, pause/resume and cancellation are in `lib/screen-queue.js`, `lib/screen-postgres.js` and `supabase/screening.sql`.
+- Retrieved page evidence is saved in `screen_pages` and stored-page reevaluation is available through the jobs API.
+- The new screening results use server-side filtering and paging through `readPage` in `lib/screen-postgres.js`.
+- The focused Jobs workflow, review decisions, export paths and per-job sales pipeline are implemented in the job API and `app/Jobs.js`.
+- Main-branch allow-list, session and CSRF protections remain in `middleware.js` and the auth helpers.
+- The user-facing product now focuses on screening and qualification, with sales review and export in the same workflow.
+
+## Remaining before production use
+
+1. **Hosted worker.** A Cloud Run worker image and Cloud Build configuration are now included in `Dockerfile.worker` and `cloudbuild.worker.yaml`, with setup and verification steps in `docs/CLOUD_RUN_WORKER.md`. It is not deployed yet. The tested preview worker still runs as a local supervisor. Configure a real GCP project, restricted runtime service account, secret, egress policy and Cloud Scheduler, then verify jobs complete while the laptop is offline.
+2. **Single classification authority.** `lib/decide.js` is the authority for new screening jobs, but the legacy research and qualification paths still include their own classification and field-update behavior. Migrate all callers to one versioned verdict function before presenting one consistent result across legacy and new records.
+3. **Quality gate.** `scripts/evaluate-full.mjs` produces useful private reports, but there is no approved, independently adjudicated public evaluation set and no CI threshold gate. Historical labels contain contradictions, so turning the current scores directly into a merge gate would encode label errors.
+4. **Recall and availability.** The fresh 1,310-site benchmark remains below the requested recall target. Its 85.64% reference precision and 46.13% recall also use provisional labels. The same-evidence comparison reached 87.01% precision and 45.83% recall. A validated provider credential and independently reviewed labels are still needed to measure semantic AI fairly.
+5. **Hosted-scale verification.** Run multi-worker contention, crash/restart, lease expiry, large-job pagination, rate limiting, abuse controls and backup/restore checks on a dedicated staging database. The current local tests and three-site preview smoke do not prove these hosted operating conditions.
+6. **Deployment operations.** Document alerting, worker restarts, database migration and rollback, encrypted secret rotation, retention and export handling. Confirm ownership of the ongoing hosting, AI and database costs.
+
+## Current branch and release state
+
+GitHub reports the preview branch is seven commits ahead of `main` and zero behind. The main branch's latest changes are present in the preview branch. The current preview deployment passed a three-site smoke job, but the local worker dependency and unresolved accuracy target mean the system is still a preview prototype, not a production-ready service.

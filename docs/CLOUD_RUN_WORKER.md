@@ -1,0 +1,65 @@
+# Hosted screening worker
+
+The frontend can create screening jobs, but crawls need a separate process. This container runs the existing PostgreSQL-backed worker as a Cloud Run Job. Each execution works available queue tasks for up to 50 minutes, then exits so Cloud Scheduler can start a new execution. Task claims use the existing database lease and are safe when scheduled executions overlap.
+
+## Prerequisites
+
+- A Google Cloud project with billing enabled and Cloud Run, Cloud Build, Artifact Registry, Secret Manager, and Cloud Scheduler APIs enabled.
+- `gcloud` authenticated to that project with permission to build and publish an image, deploy and execute a Cloud Run Job, create or use service accounts, and access the named secret.
+- A screening database and `SCREEN_DATABASE_URL` secret containing the PostgreSQL connection string for the restricted screening role. Keep this role limited to the screening tables and RPCs.
+- A dedicated runtime service account with only Secret Manager access to that secret and the permissions required to write worker logs.
+
+Keep the database secret in Secret Manager. Do not put database credentials in the image, source code, command-line arguments, or scheduler request body. Add an optional AI provider key as another secret only after its use and spend limits are approved.
+
+## Build and deploy
+
+From the project root, choose your project, region, Artifact Registry repository, secret name, and runtime service account. Replace the example values below with resources created in your project.
+
+```powershell
+$Project = "your-gcp-project"
+$Region = "asia-south1"
+$Repository = "warpbay-workers"
+$Image = "$Region-docker.pkg.dev/$Project/$Repository/screen-worker:2026-12-22"
+$Job = "warpbay-screen-worker"
+$RuntimeServiceAccount = "warpbay-screen-worker@$Project.iam.gserviceaccount.com"
+$DatabaseSecret = "warpbay-screen-database-url"
+
+gcloud config set project $Project
+gcloud artifacts repositories create $Repository --repository-format=docker --location=$Region
+gcloud builds submit --config cloudbuild.worker.yaml --substitutions="_IMAGE=$Image" .
+gcloud run jobs deploy $Job `
+  --image $Image `
+  --region $Region `
+  --service-account $RuntimeServiceAccount `
+  --set-secrets "SCREEN_DATABASE_URL=$DatabaseSecret:latest" `
+  --set-env-vars "STORAGE=supabase,WORKER_CONCURRENCY=5,RUN_MINUTES=50" `
+  --task-timeout 60m `
+  --max-retries 0 `
+  --tasks 1
+```
+
+Cloud Run Job executions can overlap safely because the worker claims database tasks atomically. Start with one task per execution and concurrency five. Increase only after measuring queue throughput, site error rates and database connection use. The HTTP crawler validates public destinations in application code. Configure network-level egress restrictions before processing untrusted URL uploads in a production project.
+
+## Schedule queue draining
+
+Create a Scheduler service account with permission to execute this one Cloud Run Job. Grant the worker runtime account access to the database secret separately. Create a Scheduler job that calls the Cloud Run Jobs `:run` endpoint in your selected region once per minute, authenticated as the scheduler account. Cloud Scheduler can deliver a trigger more than once. The database claims prevent duplicate task processing.
+
+Use the Google Cloud Console or `gcloud scheduler jobs create http` after substituting the project, region, job and scheduler identity. Keep the request body empty. The endpoint format is:
+
+```text
+https://run.googleapis.com/v2/projects/PROJECT/locations/REGION/jobs/JOB:run
+```
+
+Configure an alert for failed Cloud Run executions and a log-based alert for repeated database connection errors. Inspect execution duration and queue age before increasing the 50-minute run window.
+
+## Verify the hosted path
+
+1. Confirm the Cloud Run Job references the intended image digest, runtime service account, database secret and bounded concurrency.
+2. Create a small screening job through the authenticated preview app.
+3. Confirm Cloud Scheduler starts a Cloud Run execution and the task moves from queued to running to a completed result.
+4. Confirm source pages and result evidence can be read from the app.
+5. Stop an execution while it has claimed work. Confirm the database lease expires, a later execution reclaims the task, and only one final result is saved.
+6. Pause and cancel a test job, and verify subsequent worker executions respect those states.
+7. Stop the laptop worker and confirm new jobs still complete through Cloud Run.
+
+Do not schedule the worker until the staging database, secret access, egress policy, and runtime service account have been reviewed. The current Vercel preview uses a local worker and does not satisfy the hosted-worker checks above.
