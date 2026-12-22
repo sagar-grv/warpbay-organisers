@@ -44,7 +44,7 @@ npm test
 npm run build
 ```
 
-The GitHub Actions quality workflow runs both commands on `main` and the preview branch.
+The preview GitHub Actions quality workflow runs unit tests, lint and the production build. The current `main` branch does not yet include this workflow.
 
 See the [testing guide](docs/TESTING_GUIDE.md) for the local end-to-end smoke check, full ICP baseline, saved-evidence AI pilot and hosted worker acceptance steps.
 
