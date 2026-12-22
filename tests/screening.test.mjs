@@ -205,6 +205,12 @@ test("a failed homepage can recover on a canonical alias, while access restricti
   const redirected=await jobScan(site,{mode:"rules",fetchPage:async()=>make("https://someone-else.test/","<body>We organise exhibitions</body>"),render:false});
   assert.equal(redirected.organizer,null);assert.equal(redirected.pageEvidence[0].external,true);
 });
+test("a transient homepage failure retries once on the same origin before fallback",async()=>{
+  const calls=[];
+  const fetchPage=async url=>{calls.push(url);return calls.length===1?{ok:false,url,code:0,err:"socket reset"}:make(url,"<body>We organise exhibitions</body>");};
+  const recovered=await jobScan(site,{mode:"rules",fetchPage,render:false});
+  assert.equal(recovered.organizer,true);assert.equal(calls.length,2);assert.equal(calls[0],calls[1]);
+});
 test("a first-party conference edition and registration evidence capture an upcoming event",async()=>{
   const page=pageEvidence(make(site,"<title>Example Technology Summit 2099 | 12 May</title><body>Register now. Become a sponsor. Meet technology leaders.</body>"));
   const result=await evaluateEvidence([page],{mode:"rules",now:new Date("2026-12-21")});
@@ -328,3 +334,4 @@ test("legacy research crawler applies shared organiser evidence from crawled int
  assert.equal(result.qual.verdict,"Next stage");
  assert.match(result.qual.why,/organiser|ownership/i);
 });
+
