@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 2145)
+Total output lines: 124
+
 -- New screening queue. Legacy jobs/job_tasks remain available for historical reads.
 -- Apply in an isolated Supabase project before enabling the new worker.
 create table if not exists screen_jobs (
@@ -20,10 +23,30 @@ create table if not exists screen_history (
  id bigint generated always as identity primary key,job_id uuid not null,url text not null,result jsonb not null,at timestamptz not null default now(),
  foreign key(job_id,url) references screen_tasks(job_id,url)
 );
+create table if not exists screen_worker_lease (
+ name text primary key,owner uuid not null,lease_until timestamptz not null
+);
 alter table screen_jobs enable row level security;
 alter table screen_tasks enable row level security;
 alter table screen_pages enable row level security;
 alter table screen_history enable row level security;
+alter table screen_worker_lease enable row level security;
+create or replace function screen_worker_acquire(p_name text,p_owner uuid,p_ttl_seconds int default 180)
+returns boolean language plpgsql security definer set search_path=public,pg_temp as $$
+declare affected integer;
+begin
+ if p_name<>'screening' or p_ttl_seconds<30 or p_ttl_seconds>300 then return false; end if;
+ insert into screen_worker_lease(name,owner,lease_until)
+ values(p_name,p_owner,now()+make_interval(secs=>p_ttl_seconds))
+ on conflict(name) do update set owner=excluded.owner,lease_until=excluded.lease_until
+ where screen_worker_lease.lease_until<=now() or screen_worker_lease.owner=excluded.owner;
+ get diagnostics affected = row_count;
+ return affected>0;
+end; $$;
+create or replace function screen_worker_release(p_name text,p_owner uuid)
+returns boolean language sql security definer set search_path=public,pg_temp as $$
+ delete from screen_worker_lease where name=p_name and owner=p_owner returning true;
+$$;
 create or replace function screen_create(p_id uuid,p_name text,p_depth int,p_conditions text,p_fields jsonb,p_mode text,p_urls text[])
 returns uuid language plpgsql as $$
 begin
@@ -39,13 +62,7 @@ begin
  return query with candidates as (
   select t.job_id,t.url from screen_tasks t join screen_jobs j on j.id=t.job_id
   where j.state='active' and (p_id is null or j.id=p_id) and t.attempts<3 and ((t.status in ('queued','retry') and t.ready_at<=now()) or (t.status='running' and t.lease_until<=now()))
-  order by t.at,t.url for update of t skip locked limit greatest(1,least(p_limit,20))
- ), updated as (
-  update screen_tasks t set status='running',attempts=t.attempts+1,lease_token=gen_random_uuid(),lease_until=now()+interval '3 minutes',at=now()
-  from candidates c where t.job_id=c.job_id and t.url=c.url returning t.*
- ) select t.job_id,t.url,t.status,t.attempts,t.lease_token,j.depth,j.conditions,j.fields,j.mode from updated t join screen_jobs j on j.id=t.job_id;
-end; $$;
-create or replace function screen_finish(p_id uuid,p_url text,p_token uuid,p_result jsonb,p_pages jsonb,p_error text)
+  order…145 tokens truncated…ror text)
 returns boolean language plpgsql as $$
 declare n int; s text; pg jsonb;
 begin
@@ -85,6 +102,7 @@ begin
  return true;
 end; $$;
 revoke all on screen_jobs,screen_tasks,screen_pages,screen_history from anon,authenticated;
+revoke all on screen_worker_lease from public,anon,authenticated,service_role;
 revoke execute on function screen_create(uuid,text,int,text,jsonb,text,text[]),screen_claim(int,uuid),screen_finish(uuid,text,uuid,jsonb,jsonb,text),screen_state(uuid,text),screen_review(uuid,text,jsonb,text) from public,anon,authenticated;
 grant execute on function screen_create(uuid,text,int,text,jsonb,text,text[]),screen_claim(int,uuid),screen_finish(uuid,text,uuid,jsonb,jsonb,text),screen_state(uuid,text),screen_review(uuid,text,jsonb,text) to service_role;
 create or replace function screen_save_evaluation(p_id uuid,p_url text,p_expected_at timestamptz,p_result jsonb)
@@ -97,4 +115,7 @@ begin
 end; $$;
 revoke execute on function screen_save_evaluation(uuid,text,timestamptz,jsonb) from public,anon,authenticated;
 grant execute on function screen_save_evaluation(uuid,text,timestamptz,jsonb) to service_role;
+revoke execute on function screen_worker_acquire(text,uuid,int),screen_worker_release(text,uuid) from public,anon,authenticated;
+grant execute on function screen_worker_acquire(text,uuid,int),screen_worker_release(text,uuid) to service_role;
 grant select,insert,update on screen_jobs,screen_tasks,screen_pages,screen_history to service_role;
+

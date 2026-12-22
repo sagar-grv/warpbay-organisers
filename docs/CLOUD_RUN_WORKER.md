@@ -1,6 +1,6 @@
 # Hosted screening worker
 
-The frontend can create screening jobs, but crawls need a separate process. This container runs the existing PostgreSQL-backed worker as a Cloud Run Job. Each execution works available queue tasks for up to 50 minutes and exits after 15 seconds with no claimable work, so Cloud Scheduler can start another execution when needed. Task claims use the existing database lease and are safe when scheduled executions overlap.
+The frontend can create screening jobs, but crawls need a separate process. This container runs the existing PostgreSQL-backed worker as a Cloud Run Job. Each execution works available queue tasks for up to 50 minutes and exits after 15 seconds with no claimable work. A database-backed worker lease permits one active screening process; duplicate Cloud Scheduler triggers exit immediately. Task leases still recover work if the active worker crashes.
 
 ## Prerequisites
 
@@ -34,7 +34,7 @@ gcloud run jobs deploy $Job `
   --region $Region `
   --service-account $RuntimeServiceAccount `
   --set-secrets "SCREEN_DATABASE_URL=$DatabaseSecret:latest" `
-  --set-env-vars "STORAGE=supabase,WORKER_CONCURRENCY=5,RUN_MINUTES=50,IDLE_EXIT_SECONDS=15" `
+  --set-env-vars "STORAGE=supabase,WORKER_CONCURRENCY=5,RUN_MINUTES=50,IDLE_EXIT_SECONDS=15,WORKER_LEASE_SECONDS=180" `
   --task-timeout 60m `
   --max-retries 0 `
   --tasks 1
@@ -44,7 +44,7 @@ gcloud secrets add-iam-policy-binding $DatabaseSecret `
   --role roles/secretmanager.secretAccessor
 ```
 
-Each scheduled execution exits after 15 seconds with no queued work. This keeps a once-per-minute schedule from leaving empty workers running for their full 50-minute maximum. Retries become claimable within this idle window; workers that are actively screening keep running. Cloud Run executions can still overlap when a crawl takes longer than a minute, so database leases remain the correctness guard. Start with one task per execution and concurrency five. Increase only after measuring queue throughput, site error rates and database connection use. The HTTP crawler validates public destinations in application code. Configure network-level egress restrictions before processing untrusted URL uploads in a production project.
+Each scheduled execution exits after 15 seconds with no queued work. This keeps a once-per-minute schedule from leaving empty workers running for their full 50-minute maximum. The worker renews a 180-second singleton lease every minute; concurrent triggers exit without claiming tasks. Task leases recover claimed URLs after a crash. Start with one Cloud Run task per execution and worker concurrency five. Increase only after measuring queue throughput, site error rates and database connection use. The HTTP crawler validates public destinations in application code. Configure network-level egress restrictions before processing untrusted URL uploads in a production project.
 
 ## Schedule queue draining
 

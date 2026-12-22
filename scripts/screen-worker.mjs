@@ -2,6 +2,7 @@ import {queue} from "../lib/screen-storage.js";
 import {jobScan} from "../lib/jobscan.js";
 import {closeScreenBrowser} from "../lib/screen-crawl.js";
 import {workerIdleExpired} from "../lib/worker-idle.js";
+import {randomUUID} from "node:crypto";
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const concurrency=Math.max(1,Math.min(20,Number(process.env.WORKER_CONCURRENCY)||5));
@@ -9,11 +10,34 @@ let stopping=false;
 process.on("SIGINT",()=>{stopping=true;});
 process.on("SIGTERM",()=>{stopping=true;});
 const db=await queue();
+const workerOwner=randomUUID();
+const workerLeaseSeconds=Math.max(60,Math.min(300,Number(process.env.WORKER_LEASE_SECONDS)||180));
+const hasWorkerLease=await db.acquireWorkerLease(workerOwner,workerLeaseSeconds);
+if(!hasWorkerLease){
+  console.log("Another screening worker is active; this scheduled run is exiting.");
+  await db.close();
+  process.exit(0);
+}
 const job=process.env.JOB_ID||null;
 const once=process.argv.includes("--once");
 const deadline=process.env.RUN_MINUTES?Date.now()+Number(process.env.RUN_MINUTES)*60000:Infinity;
 const idleExitSeconds=process.env.IDLE_EXIT_SECONDS;
 let idleSince=Date.now();
+let heartbeatBusy=false;
+const heartbeat=setInterval(async()=>{
+  if(heartbeatBusy||stopping)return;
+  heartbeatBusy=true;
+  try{
+    if(!await db.acquireWorkerLease(workerOwner,workerLeaseSeconds)){
+      console.error("Worker lease lost; stopping new task claims.");
+      stopping=true;
+    }
+  }catch(e){
+    console.error("Worker lease renewal failed; stopping new task claims:",e.code||e.name);
+    stopping=true;
+  }finally{heartbeatBusy=false;}
+},Math.max(15000,Math.floor(workerLeaseSeconds*1000/3)));
+heartbeat.unref();
 
 async function processTask(task){
   let result;
@@ -54,5 +78,11 @@ try{
     if(!running.size&&workerIdleExpired(idleSince,Date.now(),idleExitSeconds))break;
     await Promise.race([wait(1000),...running]);
   }
-}finally{await Promise.allSettled(running);await closeScreenBrowser();await db.close();}
+}finally{
+  clearInterval(heartbeat);
+  await Promise.allSettled(running);
+  await db.releaseWorkerLease(workerOwner).catch(e=>console.error("Could not release worker lease:",e.code||e.name));
+  await closeScreenBrowser();
+  await db.close();
+}
 
