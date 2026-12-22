@@ -24,4 +24,17 @@ Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9
 
 ## Current branch and release state
 
-The preview branch is 24 commits ahead of and 0 behind current `main`. GitHub Actions passed the full test suite and production build for the readiness update at `a686fafaf52ed18b3177c9381fb6624997b902ea`; Vercel reports a successful preview deployment. The latest application code change before that documentation update was `774e87d50f7f9ef969edba03c1d1fd8e7352fbdd`. The preview app flow remains unverified because the deployment redirects to Vercel login, the connected Supabase account exposes no projects, and no hosted worker is deployed. The recall target remains unresolved, so this is still a preview prototype rather than a production-ready service.
+The current `main` commit is `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`. The preview branch contains `main` with no commits behind and adds the focused job workflow, crawler improvements, worker path, evaluation guide, and preview-only database migration.
+
+The latest `main` changes are the security pass (PR #12), a README rewrite (PR #13), and an architecture-brief README update (PR #14). The security pass adds per-request allow-list checks, same-site mutation checks, an emergency password account, a shared 12-hour session lifetime, and more activity logging. The emergency admin role is now consistently included in the preview allow-list/admin policy and has a regression test. The README on `main` still describes the older broad Research, Board, Trends and Ask AI surfaces; the preview's main workflow is the focused Jobs and lead qualification flow.
+
+Local verification of the preview source (Node 26.13.1; the project and GitHub workflow use Node 22):
+- `npm test`: 46 passed, 0 failed.
+- `npm run lint`: passed with 0 errors and one Next.js internal-navigation warning.
+- `npm run build`: passed. Next.js also warns that the current middleware convention is deprecated.
+
+No Chrome/browser end-to-end test was run, per the user's instruction. The offline full ICP replay is reported above; it is not a live recrawl and did not meet the recall target.
+
+The latest preview commit's combined status was Vercel pending, and GitHub reported no Actions run for that connector-authored commit when checked. Local checks do not establish that the Node 22 workflow ran or that the hosted application works.
+
+The additive worker lease migration is committed in `supabase/migrations/20261222_screen_worker_singleton_lease.sql`, but it has not been applied. The Supabase connector could not apply DDL to the existing project, and the restricted screening login cannot create schema objects. The hosted worker is not deployed, the NVIDIA pilot remains unrun, and hosted concurrency/crash recovery, backup/restore, and browser workflow acceptance remain outstanding.
