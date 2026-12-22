@@ -54,7 +54,7 @@ Copy your private `ICP.xlsx` and `ICP - Clean Data.csv` files into the project `
 node scripts/evaluate-full.mjs --target-pass
 ```
 
-The report is written under `data/evaluation/full-icp/target-pass/`. Benchmark labels conflict, so treat precision and recall as provisional until the evaluation set is independently reviewed. The latest non-AI pass measured 85.64% reference precision and 46.13% reference recall; it did not meet the requested recall goal. See [production readiness](docs/PRODUCTION_READINESS.md) for the controlled comparison and remaining gaps.
+The report is written under `data/evaluation/full-icp/target-pass/`. For a small AI pilot, put `NVIDIA_API_KEY=...` in the ignored local `.env.ai.local` file and run `npm run evaluate-full -- --ai --ai-limit=40`. This tests a balanced sample of saved, readable, unresolved results with exact-quote semantic verification and reports baseline-versus-AI precision and recall. Expand to `npm run evaluate-full -- --ai` only if both measures improve. Benchmark labels conflict, so treat scores as provisional until the evaluation set is independently reviewed. The latest non-AI pass measured 85.64% reference precision and 46.13% reference recall; it did not meet the requested recall goal. See [production readiness](docs/PRODUCTION_READINESS.md) for the controlled comparison and remaining gaps.
 
 ## Deployment status
 

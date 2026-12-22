@@ -9,7 +9,7 @@ The frontend can create screening jobs, but crawls need a separate process. This
 - A screening database and `SCREEN_DATABASE_URL` secret containing the PostgreSQL connection string for the restricted screening role. Keep this role limited to the screening tables and RPCs.
 - A dedicated runtime service account with only Secret Manager access to that secret and the permissions required to write worker logs.
 
-Keep the database secret in Secret Manager. Do not put database credentials in the image, source code, command-line arguments, or scheduler request body. Add an optional AI provider key as another secret only after its use and spend limits are approved.
+Keep the database secret in Secret Manager. Do not put database credentials in the image, source code, command-line arguments, or scheduler request body. Add an optional AI provider key as another secret only after the saved-evidence ICP pilot shows both precision and recall improve. When enabling semantic AI in the worker, set `SCREEN_AI_SEMANTIC=1`; keep the key in Secret Manager.
 
 ## Build and deploy
 

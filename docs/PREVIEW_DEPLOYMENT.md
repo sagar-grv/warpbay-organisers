@@ -20,3 +20,5 @@ Run the worker with the same restricted connection either on another machine or 
 
 The preview branch workflow is manually triggered and scoped to the preview branch. Its auto-pilot production workflow is disabled outside main. For a persistent hosted worker, use [the Cloud Run worker guide](CLOUD_RUN_WORKER.md); the worker exits after 15 idle seconds in the scheduled configuration so empty executions do not occupy the full run window.
 
+For AI validation, first complete the rules baseline and then run the saved-evidence pilot from the README. The pilot is limited to unresolved, readable sites, balances provisional positive/negative references and validation splits, and reports benchmark-wide precision and recall before a full AI run is considered.
+
