@@ -12,7 +12,7 @@ npm test
 npm run build
 ```
 
-GitHub Actions runs the same tests and production build for `main` and the lead-intelligence preview branch. A green build verifies code and packaging; it does not verify live website access, database configuration or organiser accuracy.
+The preview GitHub Actions workflow runs unit tests, lint and the production build. The current `main` branch does not yet include this workflow. A green build verifies code and packaging; it does not verify live website access, database configuration or organiser accuracy.
 
 ## 2. Local end-to-end smoke test
 
