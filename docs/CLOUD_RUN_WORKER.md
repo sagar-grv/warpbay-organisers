@@ -1,6 +1,6 @@
 # Hosted screening worker
 
-The frontend can create screening jobs, but crawls need a separate process. This container runs the existing PostgreSQL-backed worker as a Cloud Run Job. Each execution works available queue tasks for up to 50 minutes, then exits so Cloud Scheduler can start a new execution. Task claims use the existing database lease and are safe when scheduled executions overlap.
+The frontend can create screening jobs, but crawls need a separate process. This container runs the existing PostgreSQL-backed worker as a Cloud Run Job. Each execution works available queue tasks for up to 50 minutes and exits after 15 seconds with no claimable work, so Cloud Scheduler can start another execution when needed. Task claims use the existing database lease and are safe when scheduled executions overlap.
 
 ## Prerequisites
 

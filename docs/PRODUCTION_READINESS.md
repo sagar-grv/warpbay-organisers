@@ -1,6 +1,6 @@
 # Production readiness status
 
-Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`, and the latest `preview/lead-intelligence-20261221` branch.
+Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`, and preview commit `926152dd4bf8b9b0c783638a150efda08bb4b3f4`.
 
 ## Implemented in the preview prototype
 
@@ -14,7 +14,7 @@ Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9
 
 ## Remaining before production use
 
-1. **Hosted worker.** A Cloud Run worker image and Cloud Build configuration are now included in `Dockerfile.worker` and `cloudbuild.worker.yaml`, with setup and verification steps in `docs/CLOUD_RUN_WORKER.md`. It is not deployed yet. The tested preview worker still runs as a local supervisor. Configure a real GCP project, restricted runtime service account, secret, egress policy and Cloud Scheduler, then verify jobs complete while the laptop is offline.
+1. **Hosted worker.** A Cloud Run worker image and Cloud Build configuration are now included in `Dockerfile.worker` and `cloudbuild.worker.yaml`, with setup and verification steps in `docs/CLOUD_RUN_WORKER.md`. Scheduled executions exit after 15 idle seconds, but the worker is not deployed yet. Configure a real GCP project, restricted runtime service account, secret, egress policy and Cloud Scheduler, then verify jobs complete while the laptop is offline.
 2. **Consistent classification evidence and presentation.** The legacy crawler in `lib/scrape.js` and the new screening workflow in `lib/jobscan.js` call the shared role classifier in `lib/decide.js`. The legacy path now sends retrieved same-site pages through that classifier. A regression check confirms the `org` and `qual.verdict` outputs agree for an organiser identified on an internal page. Preserve keyword counts as diagnostics and explicit human edits as user decisions. Check the same mapping across remaining legacy result and export views.
 3. **Quality gate.** `scripts/evaluate-full.mjs` produces useful private reports, but there is no approved, independently adjudicated evaluation set or CI accuracy threshold gate. GitHub Actions now runs the regression tests and production build on the main and preview branches. Historical labels contain contradictions, so turning the current scores directly into a merge gate would encode label errors.
 4. **Recall and availability.** The fresh 1,310-site benchmark remains below the requested recall target. Its 85.64% reference precision and 46.13% recall also use provisional labels. The same-evidence comparison reached 87.01% precision and 45.83% recall. A validated provider credential and independently reviewed labels are still needed to measure semantic AI fairly.
@@ -23,5 +23,5 @@ Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9
 
 ## Current branch and release state
 
-GitHub reports the preview branch is ahead of `main` and zero commits behind. The main branch's latest changes are present in the preview branch. The current preview deployment passed a three-site smoke job, but the local worker dependency and unresolved accuracy target mean the system is still a preview prototype, not a production-ready service.
+GitHub reports the preview branch is 12 commits ahead of `main` and zero commits behind. The main branch's latest changes are present in the preview branch. GitHub Actions passed the full test suite and production build at `926152dd4bf8b9b0c783638a150efda08bb4b3f4`. The hosted worker is not deployed and the recall target remains unresolved, so the system is still a preview prototype, not a production-ready service.
 
