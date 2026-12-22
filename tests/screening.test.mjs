@@ -211,6 +211,14 @@ test("a transient homepage failure retries once on the same origin before fallba
   const recovered=await jobScan(site,{mode:"rules",fetchPage,render:false});
   assert.equal(recovered.organizer,true);assert.equal(calls.length,2);assert.equal(calls[0],calls[1]);
 });
+test("HTTP 408 gets one same-origin retry while rate limiting stays untouched",async()=>{
+  let calls=0;
+  const recovered=await jobScan(site,{mode:"rules",fetchPage:async url=>++calls===1?{ok:false,url,code:408,err:"HTTP 408"}:make(url,"<body>We organise exhibitions</body>"),render:false});
+  assert.equal(recovered.organizer,true);assert.equal(calls,2);
+  calls=0;
+  const limited=await jobScan(site,{mode:"rules",fetchPage:async url=>{calls++;return {ok:false,url,code:429,err:"HTTP 429"};},render:false});
+  assert.equal(limited.failed,true);assert.equal(calls,1);
+});
 test("a first-party conference edition and registration evidence capture an upcoming event",async()=>{
   const page=pageEvidence(make(site,"<title>Example Technology Summit 2099 | 12 May</title><body>Register now. Become a sponsor. Meet technology leaders.</body>"));
   const result=await evaluateEvidence([page],{mode:"rules",now:new Date("2026-12-21")});
