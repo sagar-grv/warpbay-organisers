@@ -8,7 +8,7 @@ Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9
 - Retrieved page evidence is saved in `screen_pages` and stored-page reevaluation is available through the jobs API.
 - The new screening results use server-side filtering and paging through `readPage` in `lib/screen-postgres.js`.
 - The focused Jobs workflow, review decisions, export paths and per-job sales pipeline are implemented in the job API and `app/Jobs.js`.
-- Main-branch allow-list, session and CSRF protections remain in `middleware.js` and the auth helpers.
+- Main-branch allow-list, session and CSRF protections remain in `proxy.js` and the auth helpers.
 - GitHub Actions runs `npm test` and `npm run build` on main and the lead-intelligence preview branch.
 - The user-facing product focuses on screening and qualification, with sales review and export in the same workflow.
 - The crawler uses an HTTPS DNS fallback when local and direct DNS resolvers fail, while still rejecting private-address results.
@@ -29,12 +29,12 @@ The current `main` commit is `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`. The pre
 The latest `main` changes are the security pass (PR #12), a README rewrite (PR #13), and an architecture-brief README update (PR #14). The security pass adds per-request allow-list checks, same-site mutation checks, an emergency password account, a shared 12-hour session lifetime, and more activity logging. The emergency admin role is now consistently included in the preview allow-list/admin policy and has a regression test. The README on `main` still describes the older broad Research, Board, Trends and Ask AI surfaces; the preview's main workflow is the focused Jobs and lead qualification flow.
 
 Local verification of the preview source (Node 26.13.1; the project and GitHub workflow use Node 22):
-- `npm test`: 46 passed, 0 failed.
-- `npm run lint`: passed with 0 errors and one Next.js internal-navigation warning.
-- `npm run build`: passed. Next.js also warns that the current middleware convention is deprecated.
+- `npm test`: 47 passed, 0 failed.
+- `npm run lint`: passed with 0 errors and 0 warnings.
+- `npm run build`: passed after moving the request gate to the supported `proxy.js` convention.
 
 No Chrome/browser end-to-end test was run, per the user's instruction. The offline full ICP replay is reported above; it is not a live recrawl and did not meet the recall target.
 
-The latest preview commit's combined status was Vercel pending, and GitHub reported no Actions run for that connector-authored commit when checked. Local checks do not establish that the Node 22 workflow ran or that the hosted application works.
+At the time of this update, the latest preview Vercel check was pending and GitHub reported no Actions run for the connector-authored commits. Local checks do not establish that the Node 22 workflow ran or that the hosted application works. Local checks do not establish that the Node 22 workflow ran or that the hosted application works.
 
 The additive worker lease migration is committed in `supabase/migrations/20261222_screen_worker_singleton_lease.sql`, but it has not been applied. The Supabase connector could not apply DDL to the existing project, and the restricted screening login cannot create schema objects. The hosted worker is not deployed, the NVIDIA pilot remains unrun, and hosted concurrency/crash recovery, backup/restore, and browser workflow acceptance remain outstanding.
