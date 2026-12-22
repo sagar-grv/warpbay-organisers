@@ -23,6 +23,8 @@ $Image = "$Region-docker.pkg.dev/$Project/$Repository/screen-worker:2026-12-22"
 $Job = "warpbay-screen-worker"
 $RuntimeServiceAccount = "warpbay-screen-worker@$Project.iam.gserviceaccount.com"
 $DatabaseSecret = "warpbay-screen-database-url"
+$SchedulerJob = "warpbay-screen-worker-every-minute"
+$SchedulerServiceAccount = "warpbay-screen-scheduler@$Project.iam.gserviceaccount.com"
 
 gcloud config set project $Project
 gcloud artifacts repositories create $Repository --repository-format=docker --location=$Region
@@ -32,19 +34,41 @@ gcloud run jobs deploy $Job `
   --region $Region `
   --service-account $RuntimeServiceAccount `
   --set-secrets "SCREEN_DATABASE_URL=$DatabaseSecret:latest" `
-  --set-env-vars "STORAGE=supabase,WORKER_CONCURRENCY=5,RUN_MINUTES=50" `
+  --set-env-vars "STORAGE=supabase,WORKER_CONCURRENCY=5,RUN_MINUTES=50,IDLE_EXIT_SECONDS=15" `
   --task-timeout 60m `
   --max-retries 0 `
   --tasks 1
+
+gcloud secrets add-iam-policy-binding $DatabaseSecret `
+  --member "serviceAccount:$RuntimeServiceAccount" `
+  --role roles/secretmanager.secretAccessor
 ```
 
-Cloud Run Job executions can overlap safely because the worker claims database tasks atomically. Start with one task per execution and concurrency five. Increase only after measuring queue throughput, site error rates and database connection use. The HTTP crawler validates public destinations in application code. Configure network-level egress restrictions before processing untrusted URL uploads in a production project.
+Each scheduled execution exits after 15 seconds with no queued work. This keeps a once-per-minute schedule from leaving empty workers running for their full 50-minute maximum. Retries become claimable within this idle window; workers that are actively screening keep running. Cloud Run executions can still overlap when a crawl takes longer than a minute, so database leases remain the correctness guard. Start with one task per execution and concurrency five. Increase only after measuring queue throughput, site error rates and database connection use. The HTTP crawler validates public destinations in application code. Configure network-level egress restrictions before processing untrusted URL uploads in a production project.
 
 ## Schedule queue draining
 
-Create a Scheduler service account with permission to execute this one Cloud Run Job. Grant the worker runtime account access to the database secret separately. Create a Scheduler job that calls the Cloud Run Jobs `:run` endpoint in your selected region once per minute, authenticated as the scheduler account. Cloud Scheduler can deliver a trigger more than once. The database claims prevent duplicate task processing.
+Create the scheduler identity separately from the worker identity. Grant it permission to invoke only this Cloud Run Job, then use an OAuth token because the target is a Google API endpoint:
 
-Use the Google Cloud Console or `gcloud scheduler jobs create http` after substituting the project, region, job and scheduler identity. Keep the request body empty. The endpoint format is:
+```powershell
+gcloud iam service-accounts create warpbay-screen-scheduler --display-name "WarpBay screening scheduler"
+gcloud run jobs add-iam-policy-binding $Job `
+  --region $Region `
+  --member "serviceAccount:$SchedulerServiceAccount" `
+  --role roles/run.invoker
+
+gcloud scheduler jobs create http $SchedulerJob `
+  --location $Region `
+  --schedule "* * * * *" `
+  --time-zone "Etc/UTC" `
+  --uri "https://run.googleapis.com/v2/projects/$Project/locations/$Region/jobs/${Job}:run" `
+  --http-method POST `
+  --oauth-service-account-email $SchedulerServiceAccount
+```
+
+The account running these setup commands needs permission to create the Scheduler job and to act as the scheduler service account. The scheduler account needs `roles/run.invoker` on the worker job; the worker runtime account separately needs access to the database secret. Keep the request body empty. Cloud Scheduler can deliver a trigger more than once, so database claims remain the duplicate-processing guard.
+
+The endpoint format is:
 
 ```text
 https://run.googleapis.com/v2/projects/PROJECT/locations/REGION/jobs/JOB:run
@@ -63,3 +87,4 @@ Configure an alert for failed Cloud Run executions and a log-based alert for rep
 7. Stop the laptop worker and confirm new jobs still complete through Cloud Run.
 
 Do not schedule the worker until the staging database, secret access, egress policy, and runtime service account have been reviewed. The current Vercel preview uses a local worker and does not satisfy the hosted-worker checks above.
+

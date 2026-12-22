@@ -1,6 +1,7 @@
 import {queue} from "../lib/screen-storage.js";
 import {jobScan} from "../lib/jobscan.js";
 import {closeScreenBrowser} from "../lib/screen-crawl.js";
+import {workerIdleExpired} from "../lib/worker-idle.js";
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const concurrency=Math.max(1,Math.min(20,Number(process.env.WORKER_CONCURRENCY)||5));
@@ -11,6 +12,8 @@ const db=await queue();
 const job=process.env.JOB_ID||null;
 const once=process.argv.includes("--once");
 const deadline=process.env.RUN_MINUTES?Date.now()+Number(process.env.RUN_MINUTES)*60000:Infinity;
+const idleExitSeconds=process.env.IDLE_EXIT_SECONDS;
+let idleSince=Date.now();
 
 async function processTask(task){
   let result;
@@ -46,8 +49,10 @@ try{
       if(once)throw e;
       await wait(5000);continue;
     }
-    if(tasks.length){for(const task of tasks)startTask(task);continue;}
+    if(tasks.length){idleSince=Date.now();for(const task of tasks)startTask(task);continue;}
     if(once&&!running.size)break;
+    if(!running.size&&workerIdleExpired(idleSince,Date.now(),idleExitSeconds))break;
     await Promise.race([wait(1000),...running]);
   }
 }finally{await Promise.allSettled(running);await closeScreenBrowser();await db.close();}
+
