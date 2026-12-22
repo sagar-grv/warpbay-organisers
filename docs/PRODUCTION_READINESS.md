@@ -23,5 +23,5 @@ Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9
 
 ## Current branch and release state
 
-GitHub reports the preview branch is 12 commits ahead of `main` and zero commits behind. The main branch's latest changes are present in the preview branch. GitHub Actions passed the full test suite and production build at `926152dd4bf8b9b0c783638a150efda08bb4b3f4`. The hosted worker is not deployed and the recall target remains unresolved, so the system is still a preview prototype, not a production-ready service.
+GitHub confirms the preview branch contains the latest `main` changes. GitHub Actions passed the full test suite and production build for the latest worker code at `926152dd4bf8b9b0c783638a150efda08bb4b3f4`. The hosted worker is not deployed and the recall target remains unresolved, so the system is still a preview prototype, not a production-ready service.
 
