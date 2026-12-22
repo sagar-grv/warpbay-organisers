@@ -46,6 +46,8 @@ npm run build
 
 The GitHub Actions quality workflow runs both commands on `main` and the preview branch.
 
+See the [testing guide](docs/TESTING_GUIDE.md) for the local end-to-end smoke check, full ICP baseline, saved-evidence AI pilot and hosted worker acceptance steps.
+
 ## Full ICP evaluation
 
 Copy your private `ICP.xlsx` and `ICP - Clean Data.csv` files into the project `data/` folder first. That folder is ignored by Git so the company dataset and result workbooks stay local. Run:
@@ -61,4 +63,3 @@ The report is written under `data/evaluation/full-icp/target-pass/`. For a small
 The preview branch includes the job workflow, restricted PostgreSQL screening access, CI quality checks, and a Cloud Run worker image/configuration. The hosted worker has not been deployed. Follow [preview setup](docs/PREVIEW_DEPLOYMENT.md) for database/app setup and [Cloud Run worker setup](docs/CLOUD_RUN_WORKER.md) for hosted execution.
 
 This is still a preview, not a production-ready service. A GCP project and region are required to deploy the worker. A local NVIDIA API credential is required to run the approved AI comparison. Hosted contention, recovery, backup/restore, monitoring and the recall target also remain to be verified.
-
