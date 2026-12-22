@@ -1,6 +1,6 @@
 # Production readiness status
 
-Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`, and preview commit `774e87d50f7f9ef969edba03c1d1fd8e7352fbdd`.
+Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`, and preview commit `556f1829e9d1947cd870893ffafd0e60700311fe`.
 
 ## Implemented in the preview prototype
 
@@ -9,32 +9,19 @@ Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9
 - The new screening results use server-side filtering and paging through `readPage` in `lib/screen-postgres.js`.
 - The focused Jobs workflow, review decisions, export paths and per-job sales pipeline are implemented in the job API and `app/Jobs.js`.
 - Main-branch allow-list, session and CSRF protections remain in `proxy.js` and the auth helpers.
-- The preview GitHub Actions workflow is configured to run `npm test`, `npm run lint` and `npm run build`. Current `main` does not yet include this workflow.
-- The user-facing product focuses on screening and qualification, with sales review and export in the same workflow.
-- The crawler uses an HTTPS DNS fallback when local and direct DNS resolvers fail, while still rejecting private-address results.
+- GitHub Actions runs `npm test` and `npm run build` on main and the lead-intelligence preview branch.
+- The user-facing product now focuses on screening and qualification, with sales review and export in the same workflow.
 
 ## Remaining before production use
 
-1. **Hosted worker.** A Cloud Run worker image and Cloud Build configuration are included in `Dockerfile.worker` and `cloudbuild.worker.yaml`. Scheduled executions exit after 15 idle seconds, but the worker is not deployed. Configure a GCP project, restricted runtime service account, secret, egress policy and Cloud Scheduler, then verify jobs complete while the laptop is offline.
-2. **Consistent classification evidence and presentation.** The legacy crawler in `lib/scrape.js` and the new screening workflow in `lib/jobscan.js` call the shared role classifier in `lib/decide.js`. Check the same mapping across remaining legacy result and export views.
-3. **Quality gate.** `scripts/evaluate-full.mjs` produces private reports, but there is no approved, independently adjudicated evaluation set or CI accuracy threshold gate. Historical labels contain contradictions, so current scores should not be treated as a merge gate.
-4. **Recall and availability.** The fresh 1,310-site benchmark remains below the requested recall target: 85.64% provisional reference precision and 46.13% recall. The same-evidence rules comparison reached 87.01% precision and 45.83% recall. The evaluator supports an AI pilot on saved evidence, but no NVIDIA credential was available and no AI result has been measured. Independently reviewed labels are needed before treating benchmark scores as a quality gate.
-5. **Hosted-scale verification.** Run multi-worker contention, crash/restart, lease expiry, large-job pagination, rate limiting, abuse controls and backup/restore checks on a dedicated staging database.
-6. **Deployment operations.** Document alerting, worker restarts, database migration and rollback, encrypted secret rotation, retention and export handling. Confirm ownership of hosting, AI and database costs.
+1. **Hosted worker and database.** A Cloud Run worker image and Cloud Build configuration are included in `Dockerfile.worker` and `cloudbuild.worker.yaml`, with setup and verification steps in `docs/CLOUD_RUN_WORKER.md`. Scheduled executions exit after 15 idle seconds, but the worker is not deployed yet. The screening database schema and singleton lease migration have not been applied. The available preview database login is restricted and cannot apply schema changes, and the connected Supabase account currently exposes no projects. Configure an authorized migration connection and a real GCP project, restricted runtime service account, secret, egress policy and Cloud Scheduler, then verify jobs complete while the laptop is offline.
+2. **Consistent classification evidence and presentation.** The legacy crawler in `lib/scrape.js` and the new screening workflow in `lib/jobscan.js` call the shared role classifier in `lib/decide.js`. The legacy path now sends retrieved same-site pages through that classifier. A regression check confirms the `org` and `qual.verdict` outputs agree for an organiser identified on an internal page. Preserve keyword counts as diagnostics and explicit human edits as user decisions. Check the same mapping across remaining legacy result and export views.
+3. **Quality gate.** `scripts/evaluate-full.mjs` produces useful private reports, but there is no approved, independently adjudicated evaluation set or CI accuracy threshold gate. GitHub Actions now runs the regression tests and production build on the main and preview branches. Historical labels contain contradictions, so turning the current scores directly into a merge gate would encode label errors.
+4. **Recall and availability.** The fresh 1,310-site benchmark remains below the requested recall target. Its 85.64% reference precision and 46.13% recall also use provisional labels. The same-evidence comparison reached 87.01% precision and 45.83% recall. The homepage crawler now retries one transient network, timeout or server failure once on the same origin; the saved-evidence benchmark cannot measure that network change. The full ICP evaluator supports a balanced AI pilot on saved evidence, but the NVIDIA credential is not configured and no AI result has been measured. Independently reviewed labels are also needed before treating benchmark scores as a quality gate.
+5. **Hosted-scale verification.** Run multi-worker contention, crash/restart, lease expiry, large-job pagination, rate limiting, abuse controls and backup/restore checks on a dedicated staging database. The current local tests and three-site preview smoke do not prove these hosted operating conditions.
+6. **Deployment operations.** Document alerting, worker restarts, database migration and rollback, encrypted secret rotation, retention and export handling. Confirm ownership of the ongoing hosting, AI and database costs.
 
 ## Current branch and release state
 
-The current `main` commit is `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`. The preview branch contains `main` with no commits behind and adds the focused job workflow, crawler improvements, worker path, evaluation guide, and preview-only database migration.
+GitHub confirms the preview branch is 46 commits ahead of and 0 commits behind `main`. GitHub Actions passed tests, lint and the production build for preview commit `556f1829e9d1947cd870893ffafd0e60700311fe`; Vercel reported success for that commit. The hosted worker is not deployed and the recall target remains unresolved, so the system is still a preview prototype, not a production-ready service.
 
-The latest `main` changes are the security pass (PR #12), a README rewrite (PR #13), and an architecture-brief README update (PR #14). The security pass adds per-request allow-list checks, same-site mutation checks, an emergency password account, a shared 12-hour session lifetime, and more activity logging. The emergency admin role is now consistently included in the preview allow-list/admin policy and has a regression test. The README on `main` still describes the older broad Research, Board, Trends and Ask AI surfaces; the preview's main workflow is the focused Jobs and lead qualification flow.
-
-Local verification of the preview source (Node 26.13.1; the project and GitHub workflow use Node 22):
-- `npm test`: 47 passed, 0 failed.
-- `npm run lint`: passed with 0 errors and 0 warnings.
-- `npm run build`: passed after moving the request gate to the supported `proxy.js` convention.
-
-No Chrome/browser end-to-end test was run, per the user's instruction. The offline full ICP replay is reported above; it is not a live recrawl and did not meet the recall target.
-
-At the time of this update, the latest preview Vercel check was pending and GitHub reported no Actions run for the connector-authored commits. Local checks do not establish that the Node 22 workflow ran or that the hosted application works.
-
-The additive worker lease migration is committed in `supabase/migrations/20261222_screen_worker_singleton_lease.sql`, but it has not been applied. The Supabase connector could not apply DDL to the existing project, and the restricted screening login cannot create schema objects. The hosted worker is not deployed, the NVIDIA pilot remains unrun, and hosted concurrency/crash recovery, backup/restore, and browser workflow acceptance remain outstanding.
