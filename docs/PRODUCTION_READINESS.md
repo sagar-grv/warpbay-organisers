@@ -1,6 +1,6 @@
 # Production readiness status
 
-Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`, and the current preview branch through the current preview branch.
+Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`, and the latest `preview/lead-intelligence-20261221` branch.
 
 ## Implemented in the preview prototype
 
@@ -8,7 +8,8 @@ Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9
 - Retrieved page evidence is saved in `screen_pages` and stored-page reevaluation is available through the jobs API.
 - The new screening results use server-side filtering and paging through `readPage` in `lib/screen-postgres.js`.
 - The focused Jobs workflow, review decisions, export paths and per-job sales pipeline are implemented in the job API and `app/Jobs.js`.
-- Main-branch allow-list, session and CSRF protections remain in `middleware.js` and the auth helpers.\n- GitHub Actions runs `npm test` and `npm run build` on main and the lead-intelligence preview branch.
+- Main-branch allow-list, session and CSRF protections remain in `middleware.js` and the auth helpers.
+- GitHub Actions runs `npm test` and `npm run build` on main and the lead-intelligence preview branch.
 - The user-facing product now focuses on screening and qualification, with sales review and export in the same workflow.
 
 ## Remaining before production use
@@ -23,3 +24,4 @@ Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9
 ## Current branch and release state
 
 GitHub reports the preview branch is ahead of `main` and zero commits behind. The main branch's latest changes are present in the preview branch. The current preview deployment passed a three-site smoke job, but the local worker dependency and unresolved accuracy target mean the system is still a preview prototype, not a production-ready service.
+
