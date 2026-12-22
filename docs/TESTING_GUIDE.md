@@ -12,7 +12,7 @@ npm test
 npm run build
 ```
 
-The preview GitHub Actions workflow runs unit tests, lint and the production build. The current `main` branch does not yet include this workflow. A green build verifies code and packaging; it does not verify live website access, database configuration or organiser accuracy.
+GitHub Actions runs the same tests and production build for `main` and the lead-intelligence preview branch. A green build verifies code and packaging; it does not verify live website access, database configuration or organiser accuracy.
 
 ## 2. Local end-to-end smoke test
 
@@ -38,6 +38,8 @@ Open `http://localhost:3000`, sign in, and create a small job using `examples/up
 6. Pause, resume and cancel prevent later claims as expected.
 
 For scanner smoke coverage, add a few known organiser, venue and event-service websites. Review the cited first-party pages before accepting any classification. A 10-site smoke test is useful for diagnosing failure categories; it is too small to establish recall or precision.
+
+The homepage crawler retries a transient network, timeout or server error once on the same origin before trying its existing public origin fallbacks. It does not retry robots denials, blocked requests, or HTTP 401, 403 and 429 responses.
 
 ## 3. Full ICP rules baseline
 
@@ -82,3 +84,4 @@ On a disposable test job, verify that two scheduled triggers do not start two ac
 ## Current measured status
 
 The latest non-AI full ICP baseline is 1,310 unique domains, 85.64% provisional reference precision and 46.13% provisional reference recall. The same-evidence rules comparison is still below the requested recall target. The AI provider pilot and hosted worker have not been verified yet.
+
