@@ -9,7 +9,7 @@ Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9
 - The new screening results use server-side filtering and paging through `readPage` in `lib/screen-postgres.js`.
 - The focused Jobs workflow, review decisions, export paths and per-job sales pipeline are implemented in the job API and `app/Jobs.js`.
 - Main-branch allow-list, session and CSRF protections remain in `proxy.js` and the auth helpers.
-- GitHub Actions runs `npm test` and `npm run build` on main and the lead-intelligence preview branch.
+- The preview GitHub Actions workflow is configured to run `npm test`, `npm run lint` and `npm run build`. Current `main` does not yet include this workflow.
 - The user-facing product focuses on screening and qualification, with sales review and export in the same workflow.
 - The crawler uses an HTTPS DNS fallback when local and direct DNS resolvers fail, while still rejecting private-address results.
 
@@ -35,6 +35,6 @@ Local verification of the preview source (Node 26.13.1; the project and GitHub w
 
 No Chrome/browser end-to-end test was run, per the user's instruction. The offline full ICP replay is reported above; it is not a live recrawl and did not meet the recall target.
 
-At the time of this update, the latest preview Vercel check was pending and GitHub reported no Actions run for the connector-authored commits. Local checks do not establish that the Node 22 workflow ran or that the hosted application works. Local checks do not establish that the Node 22 workflow ran or that the hosted application works.
+At the time of this update, the latest preview Vercel check was pending and GitHub reported no Actions run for the connector-authored commits. Local checks do not establish that the Node 22 workflow ran or that the hosted application works.
 
 The additive worker lease migration is committed in `supabase/migrations/20261222_screen_worker_singleton_lease.sql`, but it has not been applied. The Supabase connector could not apply DDL to the existing project, and the restricted screening login cannot create schema objects. The hosted worker is not deployed, the NVIDIA pilot remains unrun, and hosted concurrency/crash recovery, backup/restore, and browser workflow acceptance remain outstanding.
