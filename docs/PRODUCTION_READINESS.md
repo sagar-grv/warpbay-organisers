@@ -1,6 +1,6 @@
 # Production readiness status
 
-Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`, and preview commit `556f1829e9d1947cd870893ffafd0e60700311fe`.
+Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9a7fed47f6dde052574f`, and preview commit `12c762fd156818094893f67f212f23925aa20195`.
 
 ## Implemented in the preview prototype
 
@@ -23,5 +23,5 @@ Reviewed against `README.md` on the current `main` commit `fa376db3ff8f1b1dd19b9
 
 ## Current branch and release state
 
-GitHub confirms the preview branch is 46 commits ahead of and 0 commits behind `main`. GitHub Actions passed tests, lint and the production build for preview commit `556f1829e9d1947cd870893ffafd0e60700311fe`; Vercel reported success for that commit. The hosted worker is not deployed and the recall target remains unresolved, so the system is still a preview prototype, not a production-ready service.
+GitHub confirms the preview branch is 50 commits ahead of and 0 commits behind `main`. GitHub Actions passed tests, lint and the production build for preview commit `12c762fd156818094893f67f212f23925aa20195`; Vercel reported success for that commit. The hosted worker is not deployed and the recall target remains unresolved, so the system is still a preview prototype, not a production-ready service.
 
