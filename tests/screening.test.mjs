@@ -6,7 +6,7 @@ import {pageEvidence,combineEvidence,eventCategory} from "../lib/evidence.js";
 import {jobScan,evaluateEvidence} from "../lib/jobscan.js";
 import {openQueue} from "../lib/screen-queue.js";
 import {volumeScore} from "../lib/qualify.js";
-import {publicDnsRecords} from "../lib/scrape.js";
+import {publicDnsRecords,scanOne} from "../lib/scrape.js";
 import {dataWorksheets} from "../lib/screen-import.js";
 import * as XLSX from "xlsx";
 import {readFileSync,existsSync,mkdtempSync,rmSync} from "node:fs";
@@ -306,4 +306,14 @@ test("a submitted deep link redirected to an unrelated domain cannot verify its 
  const target=site+"event";const result=await jobScan(target,{depth:2,mode:"rules",render:false,fetchPage:async url=>url===target?make("https://unrelated.test/","<body>We organise conferences.</body>"):{url,ok:false,code:404,err:"HTTP 404"},sitemapReader:async()=>null});
  assert.equal(result.organizer,null);
  assert.ok(result.evidence.external.some(page=>page.url==="https://unrelated.test/"));
+});
+
+test("legacy research crawler applies shared organiser evidence from crawled internal pages",async()=>{
+ const home="https://multi-page-organiser.test/";
+ const about=home+"about";
+ const get=async url=>url===home?make(home,'<title>Example Events</title><meta name="description" content="Corporate event support"><body>Contact us. <a href="/about">About our company</a></body>'):url===about?make(about,'<title>About Example Events</title><body>Our company organises conferences and trade shows for business leaders.</body>'):{url,ok:false,code:404,err:"HTTP 404"};
+ const result=await scanOne(home,{get,deep:true,pdf:false,yt:false,img:false,exhibitors:false,ai:false});
+ assert.equal(result.org,"Yes");
+ assert.equal(result.qual.verdict,"Next stage");
+ assert.match(result.qual.why,/organiser|ownership/i);
 });
