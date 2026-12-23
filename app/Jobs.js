@@ -22,7 +22,7 @@ const post=body=>api("/api/jobs",{method:"POST",headers:{"content-type":"applica
 const sum=(jobs,key)=>jobs.reduce((n,j)=>n+(j.counts?.[key]||0),0);
 const number=n=>Number(n||0).toLocaleString();
 function Status({row}){const s=label(row);return <span className={"screen-status status-"+s.toLowerCase()}>{STATUS[s]||s}</span>;}
-function JobStatus({state}){const text={running:"Screening",paused:"Paused",complete:"Complete","complete with errors":"Complete with failures",cancelled:"Cancelled"}[state]||state;return <span className={"job-state job-state-"+String(state).replaceAll(" ","-")}>{text}</span>;}
+function JobStatus({state}){const text={queued:"Waiting for worker",running:"Screening",paused:"Paused",complete:"Complete","complete with errors":"Complete with failures",cancelled:"Cancelled"}[state]||state;return <span className={"job-state job-state-"+String(state).replaceAll(" ","-")}>{text}</span>;}
 
 function Input({onCreate,onCancel,aiAvailable,initial}){
   const [name,setName]=useState(initial?.name||"");
@@ -60,7 +60,7 @@ function Input({onCreate,onCancel,aiAvailable,initial}){
     try{
       const activeMode=aiAvailable?mode:"rules";
       const result=await post({name:name.trim(),urls:raw,depth,conditions:activeMode==="rules"?"":conditions,fields,mode:activeMode});
-      onCreate(result.jobId,result.dispatch&&!result.dispatch.queued?"Job saved. Connect or start the worker to process it.":"Screening job queued.");
+      onCreate(result.jobId,result.dispatch&&!result.dispatch.queued?"Job saved. Connect or start the worker to process it.":"Job saved.");
     }catch(e){setMsg(e.message);}finally{setBusy(false);}
   }
 
@@ -236,6 +236,7 @@ export default function Jobs(){
     <div className="screen-toolbar focus-heading"><div><h1>{detail.job.name}</h1><div className="focus-job-meta"><JobStatus state={detail.state}/><span>{detail.job.total} websites · Depth {detail.job.depth}</span></div></div><button className="btn pri" onClick={()=>create()}>New job</button></div>
     {msg&&<p className="focus-notice" role="status">{msg}</p>}
     <section className="card screen-panel focus-progress-panel">
+      {detail.state==="queued"&&<details><summary>Waiting for a worker to pick up websites</summary><p>If progress stays at zero, ask the operator to start the scan workflow with job ID <code>{id}</code>.</p></details>}
       <progress className="screen-wide" aria-label="Screening progress" max={detail.job.total||1} value={detail.job.total-detail.counts.waiting}/>
       <div className="screen-toolbar"><span className="vs">{number(detail.job.total-detail.counts.waiting)} of {number(detail.job.total)} processed or cancelled · {number(detail.counts.waiting)} remaining</span>{!detail.legacy&&detail.counts.waiting>0&&<div className="bar">{detail.state==="paused"?<button className="btn" disabled={busy} onClick={()=>action("resume")}>Resume</button>:<button className="btn" disabled={busy} onClick={()=>action("pause")}>Pause</button>}<button className="btn" disabled={busy} onClick={()=>action("cancel")}>Cancel</button></div>}</div>
       <div className="screen-kpis focus-summary">{[["Verified",detail.counts.organizer],["Not organisers",detail.counts.notOrganizer],["Needs review",detail.counts.unverified],["Failed",detail.counts.failed]].map(([name,value])=><div key={name} className="screen-metric"><span>{name}</span><strong>{number(value)}</strong></div>)}</div>
