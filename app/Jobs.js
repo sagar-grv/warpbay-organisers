@@ -4,8 +4,8 @@ import {parse} from "./Importer";
 import {worksheetInfo,websiteValues,dataWorksheets} from "../lib/screen-import";
 import {normalize,FIELDS,label,MAX_URLS,RESULT_PAGE_SIZE,RESULT_FILTERS,filterCategories,FAILURE_CATEGORIES,SALES_STAGES} from "../lib/screen-shared";
 
-const CORE_FIELDS=["company","organiser","website","description","email","phone","address","country","state","city","event_category","events","event","event_date","event_venue","event_website","domain_match"];
-const DEPTHS=[[1,"Quick homepage","Homepage only"],[2,"Company and events","Homepage, relevant pages and extra organiser evidence when needed"],[3,"Linked sites","Internal pages and linked external homepages"]];
+const CORE_FIELDS=["company","organiser","website","description","email","phone","address","country","state","city","event_category","events","event","event_date","event_venue","event_city","event_region","event_country","event_end","event_source","event_history","event_website","domain_match"];
+const DEPTHS=[[1,"Quick homepage","Fast check. May miss events and contacts on other pages."],[2,"Company and events","Recommended for lead research. Checks contacts, portfolios and event pages."],[3,"Linked sites","Also visits linked sites. External pages cannot prove ownership."]];
 const STATUS={TRUE:"Verified",FALSE:"Not an organiser",NULL:"Needs review",FAILED:"Failed",QUEUED:"Queued",RUNNING:"Screening",RETRY:"Retrying",CANCELLED:"Cancelled"};
 const STAGES=SALES_STAGES;
 const PAGE_SIZE=RESULT_PAGE_SIZE;
@@ -88,7 +88,7 @@ function Input({onCreate,onCancel,aiAvailable,initial}){
         <h3>How thoroughly should we screen?</h3>
         {DEPTHS.map(([d,t,desc])=><label key={d} className={"screen-radio"+(d===depth?" is-selected":"")}><input type="radio" name="depth" checked={d===depth} onChange={()=>setDepth(d)}/><span><b>{t}{d===2&&<small className="focus-rec">Recommended</small>}</b><small>{desc}</small></span></label>)}
         <details className="focus-advanced"><summary>Advanced settings</summary>
-          {!aiAvailable&&<p className="vs">Screening uses evidence-based rules. AI evaluation needs a configured provider.</p>}
+          {!aiAvailable&&<p className="vs">Rules run first. Open an uncertain result to see review options.</p>}
           {aiAvailable&&<><label>Analysis mode<select value={mode} onChange={e=>setMode(e.target.value)}><option value="hybrid">Hybrid (recommended)</option><option value="rules">Rules only</option><option value="ai">AI-assisted every website</option></select></label>
           <label>Custom screening conditions<textarea rows={3} value={conditions} onChange={e=>setConditions(e.target.value)} placeholder="Optional additional criteria" disabled={mode==="rules"}/></label></>}
           <h3>Export fields</h3>
@@ -101,12 +101,12 @@ function Input({onCreate,onCancel,aiAvailable,initial}){
   </div>;
 }
 
-function Evidence({id,row,onClose,onReview,job,onRescan}){
+function Evidence({id,row,onClose,onReview,job,onRescan,workerReview}){
   const [depth,setDepth]=useState(Math.min(3,Number(job.depth||1)+1));
-  async function rescan(){
+  async function rescan(useAI=false){
     setSaving(true);setError("");
     try{
-      const result=await post({name:"Depth "+depth+" - "+new URL(row.url).hostname,urls:[row.url],depth,fields:job.fields,mode:job.mode||"rules",conditions:job.conditions||""});
+      const result=await post({reviewOf:useAI?id:undefined,name:(useAI?"AI review · ":"")+"Depth "+depth+" - "+new URL(row.url).hostname,urls:[row.url],depth,fields:job.fields,mode:useAI?"ai":"rules",conditions:""});
       onRescan(result.jobId);
     }catch(e){setError(e.message);setSaving(false);}
   }
@@ -134,7 +134,7 @@ function Evidence({id,row,onClose,onReview,job,onRescan}){
     api("/api/jobs?"+new URLSearchParams({id,evidence:row.url}),{signal:controller.signal}).then(data=>{setPages(data.pages||[]);setLoading(false);}).catch(e=>{if(e.name!=="AbortError"){setError(e.message);setLoading(false);}});
     return()=>controller.abort();
   },[id,row.url]);
-  const facts=FIELDS.filter(([k])=>row.r?.fields?.[k]);
+  const facts=FIELDS.filter(([k])=>row.r?.fields?.[k]&&!["events","event_history"].includes(k));
   async function review(action){
     setSaving(true);setError("");
     try{await post({action,id,url:row.url,organizer:JSON.parse(classification),reason});onReview();}
@@ -144,7 +144,14 @@ function Evidence({id,row,onClose,onReview,job,onRescan}){
     <div className="screen-toolbar"><div><small className="vs">Source evidence</small><h2>{row.r?.fields?.company||row.url}</h2></div><button className="btn" onClick={onClose}>Close</button></div>
     <Status row={row}/> <a href={row.url} target="_blank" rel="noreferrer">{row.url}</a>
     <p>{row.r?.reason||row.error||"No evidence recorded yet."}</p>
-    {facts.length>0&&<><h3>Discovered information</h3><div className="screen-fields">{facts.map(([k,t])=><label key={k}>{t}<b>{row.r.fields[k]}</b>{row.r?.fieldSources?.[k]&&<small><a href={row.r.fieldSources[k]} target="_blank" rel="noreferrer">Source</a></small>}</label>)}</div></>}
+    {row.r?.ai?.calls>0&&<p className="focus-notice">{row.r.ai.failed?"AI unavailable · sources preserved":row.r.ai.unsupported?"AI suggestion withheld · insufficient supporting evidence":"AI review completed · verify the quoted evidence"}</p>}
+    {row.r?.events?.length>0&&<section className="event-records"><h3>Event history</h3>{row.r.events.map((event,i)=><article key={i}>
+      <strong>{event.name}</strong><small>{[event.timing,event.date,event.endDate].filter(Boolean).join(" · ")}</small>
+      <div>{[event.venue,event.eventCity,event.eventRegion,event.eventCountry].filter(Boolean).join(", ")||"Location unconfirmed"}</div>
+      {event.organizer&&<div>Organised by {event.organizer}</div>}
+      {event.source&&/^https?:/i.test(event.source)&&<a href={event.source} target="_blank" rel="noreferrer">Event source</a>}
+    </article>)}</section>}
+    {facts.length>0&&<><h3>Company and event details</h3><div className="screen-fields">{facts.map(([k,t])=><label key={k}>{t}<b>{row.r.fields[k]}</b>{row.r?.fieldSources?.[k]&&<small><a href={row.r.fieldSources[k]} target="_blank" rel="noreferrer">Source</a></small>}</label>)}</div></>}
     {row.r?.missing?.length>0&&<p className="vs">Missing fields: {row.r.missing.map(k=>FIELDS.find(f=>f[0]===k)?.[1]||k).join(", ")}</p>}
     {row.r?.scoreParts&&<details className="focus-advanced"><summary>ICP score breakdown · {row.r.score}/100</summary>
       <p>Measures event evidence and page access at depth {job.depth}. Email and phone do not contribute to this score.</p>
@@ -155,7 +162,8 @@ function Evidence({id,row,onClose,onReview,job,onRescan}){
       <h3>Re-evaluate this website</h3>
       <label>Scan depth (current: {job.depth})<select className="inp" value={depth} onChange={e=>setDepth(Number(e.target.value))}>{DEPTHS.map(([n,t])=><option key={n} value={n}>{n} · {t}</option>)}</select></label>
       <small>{DEPTHS[depth-1][2]}. Saves a separate job and keeps this result.</small>
-      <button type="button" className="btn pri" disabled={saving} onClick={rescan}>Rescan this website</button>
+      <button type="button" className="btn pri" disabled={saving} onClick={()=>rescan()}>Rescan this website</button>
+      {workerReview&&<><button className="btn" disabled={saving} onClick={()=>rescan(true)}>Rescan with AI review</button><small>Checks this site’s public evidence with NVIDIA. Unconfirmed claims stay in review. Uses one AI request per attempt.</small></>}
     </section>}
     <h3>Why this classification?</h3>
     {row.r?.evidence?.role?.some(e=>e.role==="provider")&&row.r.evidence.role.some(e=>e.role==="organiser")&&<p className="focus-notice">Mixed evidence. Confirm who runs the event before outreach.</p>}
@@ -177,6 +185,7 @@ function ExportControl({id,view}){
 }
 
 export default function Jobs(){
+  const [workerReview,setWorkerReview]=useState(false);
   const [jobs,setJobs]=useState([]),[id,setId]=useState(""),[detail,setDetail]=useState(null),[view,setView]=useState("jobs"),[aiAvailable,setAiAvailable]=useState(false),[initial,setInitial]=useState(null),[loading,setLoading]=useState(true),[revision,setRevision]=useState(0),[loadedQuery,setLoadedQuery]=useState("");
   const [filters,setFilters]=useState(FILTERS),[page,setPage]=useState(0),[evidence,setEvidence]=useState(null),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false);
   const refresh=useCallback(()=>setRevision(x=>x+1),[]);
@@ -191,7 +200,7 @@ export default function Jobs(){
       fetching=true;
       try{
         const data=await api("/api/jobs",{signal:controller.signal});
-        if(active){setJobs(data.jobs||[]);setAiAvailable(Boolean(data.aiConfigured));setLoading(false);}
+        if(active){setWorkerReview(Boolean(data.workerReview));setJobs(data.jobs||[]);setAiAvailable(Boolean(data.aiConfigured));setLoading(false);}
       }catch(e){if(active&&e.name!=="AbortError"){setMsg(e.message);setLoading(false);}}finally{fetching=false;}
     }
     load();const interval=setInterval(load,5000);
@@ -239,7 +248,7 @@ export default function Jobs(){
 
   if(view==="new")return <Input key={initial?.name||"new"} initial={initial} aiAvailable={aiAvailable} onCancel={back} onCreate={(jobId,message)=>{select(jobId);setMsg(message);refresh();}}/>;
   if(view==="jobs")return <div className="screen-app">
-    <div className="screen-toolbar focus-heading"><div><h1>Screening jobs</h1><p className="vs">Discover event organisers and qualify sales prospects.</p></div><button className="btn pri" onClick={()=>create()}>New job</button></div>
+    <div className="screen-toolbar focus-heading"><div><h1>Screening jobs</h1><p className="vs">Upload websites, check organiser evidence, then export verified leads.</p></div><button className="btn pri" onClick={()=>create()}>New job</button></div>
     {msg&&<p className="focus-notice" role="status">{msg}</p>}
     <div className="screen-kpis focus-summary">{[["Websites processed",processed],["Verified organisers",sum(jobs,"organizer")],["Needs review",sum(jobs,"unverified")],["Upcoming events",jobs.reduce((n,j)=>n+(j.metrics?.upcoming||0),0)]].map(([name,value])=><div key={name} className="card screen-metric"><span>{name}</span><strong>{number(value)}</strong></div>)}</div>
     <section className="card screen-panel">
@@ -267,10 +276,10 @@ export default function Jobs(){
       {view==="review"&&<div className="focus-notice focus-review-actions"><span>Verify ambiguous cases using evidence, or create a separate retry job.</span><div className="bar">{detail.counts.unverified>0&&Number(detail.job.depth)<3&&<button className="btn" disabled={busy} onClick={()=>retry("NULL")}>Screen unverified at next depth</button>}{detail.counts.failed>0&&<button className="btn" disabled={busy} onClick={()=>retry("FAILED")}>{filters.failure?"Retry matching failures":"Retry failed websites"}</button>}</div></div>}
       <div className="screen-filters focus-filters"><input aria-label="Search company or website" placeholder="Search company or website" value={filters.search} onChange={e=>changeFilter("search",e.target.value)}/>{allowed.length>1&&<select aria-label="Classification" value={filters.category} onChange={e=>changeFilter("category",e.target.value)}>{allowed.map(c=><option key={c} value={c}>{STATUS[c]||c}</option>)}</select>}{view==="review"&&<select aria-label="Failure reason" value={filters.failure} onChange={e=>changeFilter("failure",e.target.value)}><option value="">All failure reasons</option>{Object.entries(FAILURE_CATEGORIES).map(([value,title])=><option key={value} value={value}>{title}</option>)}</select>}{view==="sales"&&<select aria-label="Sales stage filter" value={filters.stage} onChange={e=>changeFilter("stage",e.target.value)}><option value="">All sales stages</option>{STAGES.map(stage=><option key={stage}>{stage}</option>)}</select>}<label><input type="checkbox" checked={filters.contacts} onChange={e=>changeFilter("contacts",e.target.checked)}/> With contact</label><label><input type="checkbox" checked={filters.upcoming} onChange={e=>changeFilter("upcoming",e.target.checked)}/> Upcoming events</label><button className="btn" onClick={()=>{setFilters(FILTERS);setPage(0);}}>Reset</button></div>
       <details className="focus-advanced focus-filter-details"><summary>More filters</summary><div className="screen-filters"><input aria-label="Location" placeholder="Country, state or city" value={filters.geo} onChange={e=>changeFilter("geo",e.target.value)}/><input aria-label="Event category" placeholder="Event category" value={filters.event} onChange={e=>changeFilter("event",e.target.value)}/><input type="number" min="0" max="100" aria-label="Minimum ICP score" placeholder="Min ICP score" value={filters.minScore} onChange={e=>changeFilter("minScore",e.target.value)}/><input type="number" min="0" max="100" aria-label="Minimum confidence" placeholder="Min confidence" value={filters.minConfidence} onChange={e=>changeFilter("minConfidence",e.target.value)}/></div></details>
-      <div className="screen-table-scroll"><table className="screen-table focus-results"><thead><tr>{["Company / website","Classification","Business contact","Upcoming event","ICP",view==="sales"?"Stage and next action":"Reason","Evidence"].map(t=><th scope="col" key={t}>{t}</th>)}</tr></thead><tbody>{results.map(row=><tr key={row.url}><td><b>{row.r?.fields?.company||row.r?.fields?.organiser||row.url}</b><small><a href={row.url} target="_blank" rel="noreferrer">{row.url}</a></small></td><td><Status row={row}/></td><td>{row.r?.fields?.email||"—"}<small>{row.r?.fields?.phone}</small></td><td>{row.r?.upcomingEvents?.length?row.r.upcomingEvents.map((e,i)=><div key={i}>{e.name}<small>{e.date}</small></div>):row.r?.fields?.event||"—"}</td><td>{row.r?.score??"—"}<small>Confidence {row.r?.confidence??"—"}</small></td><td>{view==="sales"?<><select aria-label={"Sales stage for "+row.url} value={row.r?.stage||"New"} onChange={e=>stage(row,e.target.value)}>{STAGES.map(t=><option key={t}>{t}</option>)}</select><small>{row.r?.fields?.email||row.r?.fields?.phone?"Review business contact and prepare outreach":"Find an organiser contact before outreach"}</small><small>{row.r?.upcomingEvents?.length?"Explore registration and matchmaking fit":"Confirm upcoming event fit"}</small></>:row.r?.reason||row.error||({running:"Scanning",retry:"Waiting to retry",cancelled:"Cancelled"}[row.status]||"Waiting for worker")}</td><td><button className="btn" onClick={()=>setEvidence(row)}>View</button></td></tr>)}</tbody></table></div>
+      <div className="screen-table-scroll"><table className="screen-table focus-results"><thead><tr>{["Company / website","Classification","Business contact","Upcoming event & location","ICP",view==="sales"?"Stage and next action":"Reason","Evidence"].map(t=><th scope="col" key={t}>{t}</th>)}</tr></thead><tbody>{results.map(row=><tr key={row.url}><td><b>{row.r?.fields?.company||row.r?.fields?.organiser||row.url}</b><small><a href={row.url} target="_blank" rel="noreferrer">{row.url}</a></small></td><td><Status row={row}/></td><td>{row.r?.fields?.email||"—"}<small>{row.r?.fields?.phone}</small></td><td>{row.r?.upcomingEvents?.length?row.r.upcomingEvents.map((e,i)=><div key={i}>{e.name}<small>{[e.date,e.venue,e.eventCity,e.eventCountry].filter(Boolean).join(" · ")}</small></div>):row.r?.fields?.event||"—"}</td><td>{row.r?.score??"—"}<small>Confidence {row.r?.confidence??"—"}</small></td><td>{view==="sales"?<><select aria-label={"Sales stage for "+row.url} value={row.r?.stage||"New"} onChange={e=>stage(row,e.target.value)}>{STAGES.map(t=><option key={t}>{t}</option>)}</select><small>{row.r?.fields?.email||row.r?.fields?.phone?"Review business contact and prepare outreach":"Find an organiser contact before outreach"}</small><small>{row.r?.upcomingEvents?.length?"Explore registration and matchmaking fit":"Confirm upcoming event fit"}</small></>:row.r?.reason||row.error||({running:"Scanning",retry:"Waiting to retry",cancelled:"Cancelled"}[row.status]||"Waiting for worker")}</td><td><button className="btn" onClick={()=>setEvidence(row)}>View</button></td></tr>)}</tbody></table></div>
       {!ready&&<div className="focus-empty"><p role="status" className="vs">Loading matching results…</p></div>}{ready&&results.length===0&&<div className="focus-empty"><p className="vs">{view==="review"?"No unresolved or failed websites match.":view==="sales"?"Verified organisers appear here after screening.":"No matching results."}</p></div>}
       {ready&&pageCount>1&&<div className="screen-toolbar focus-pagination"><button className="btn" disabled={!currentPage} onClick={()=>setPage(currentPage-1)}>Previous</button><span>Page {currentPage+1} of {pageCount}</span><button className="btn" disabled={currentPage+1>=pageCount} onClick={()=>setPage(currentPage+1)}>Next</button></div>}
     </section>
-    {evidence&&<Evidence key={id+evidence.url} id={id} row={evidence} job={detail.job} onRescan={next=>{select(next);setMsg("Single-site scan saved. Original results preserved.");refresh();}} onClose={closeEvidence} onReview={()=>{setEvidence(null);refresh();}}/>}
+    {evidence&&<Evidence key={id+evidence.url} id={id} row={evidence} workerReview={workerReview} job={detail.job} onRescan={next=>{select(next);setMsg("Single-site scan saved. Original results preserved.");refresh();}} onClose={closeEvidence} onReview={()=>{setEvidence(null);refresh();}}/>}
   </div>;
 }

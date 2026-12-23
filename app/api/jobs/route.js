@@ -17,7 +17,7 @@ export async function GET(req) {
     if(!id) {
       const jobs=await db.list();
       const old=await legacyList().catch(()=>[]);
-      return Response.json({jobs:[...jobs,...old.map(j=>({...j,legacy:true}))],aiConfigured:aiConfigured()});
+      return Response.json({jobs:[...jobs,...old.map(j=>({...j,legacy:true}))],aiConfigured:aiConfigured(),workerReview:process.env.VERCEL_ENV==="preview"&&process.env.SCREEN_EXTERNAL_WORKER==="1"});
     }
     if(sp.has("retry")){
       const kind=sp.get("retry");
@@ -92,7 +92,12 @@ export async function POST(req) {
     if(![1,2,3].includes(depth)||!MODES.includes(mode))return fail("Invalid depth or AI mode");
     const conditions=String(body.conditions||"").trim().slice(0,2000);
     if(mode==="rules"&&conditions)return fail("Custom screening conditions require hybrid or AI-assisted mode");
-    if((mode==="ai"||conditions)&&!aiConfigured())return fail("Configure an AI provider in the environment before using AI-assisted mode or custom conditions.");
+    const workerReview=mode==="ai"&&process.env.VERCEL_ENV==="preview"&&process.env.SCREEN_EXTERNAL_WORKER==="1"&&urls.length===1&&!conditions&&body.reviewOf;
+    if(workerReview){
+      const original=await db.readTask(body.reviewOf,urls[0]);
+      if(!original?.rows.some(r=>r.url===urls[0]&&r.status==="done"&&r.r?.organizer==null))return fail("Select an unresolved website for AI review.");
+    }
+    if(!workerReview&&(mode==="ai"||conditions)&&!aiConfigured())return fail("Configure an AI provider in the environment before using AI-assisted mode or custom conditions.");
     const fields=Array.isArray(body.fields)?[...new Set(body.fields)].filter(f=>FIELDS.some(x=>x[0]===f)):[];
     const id=await db.create({name:String(body.name||"Untitled job").slice(0,80),depth,conditions,fields,mode,urls});
     await logAct(req,{action:"create",area:"job",target:id,detail:urls.length+" websites, depth "+depth});

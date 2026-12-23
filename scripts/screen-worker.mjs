@@ -42,8 +42,9 @@ heartbeat.unref();
 async function processTask(task){
   let result;
   try{
-    result=await jobScan(task.url,{depth:task.depth,conditions:task.conditions,fields:task.fields,mode:task.mode});
-    if(result.ai?.failed&&(task.mode==="ai"||task.conditions))result={...result,failed:true,error:result.reason,errorCategory:"ai"};
+    result=await jobScan(task.url,{depth:task.depth,conditions:task.conditions,fields:task.fields,mode:process.env.SCREEN_MANUAL_AI==="1"&&task.mode==="hybrid"&&!task.conditions?"rules":task.mode});
+    if(result.ai?.failed&&process.env.SCREEN_MANUAL_AI==="1"&&!task.conditions)result={...result,organizer:null,confidence:0,reason:"AI could not confirm the evidence. Review the saved sources or retry later."};
+    else if(result.ai?.failed&&(task.mode==="ai"||task.conditions))result={...result,failed:true,error:result.reason,errorCategory:"ai"};
   }catch(e){
     result={failed:true,error:String(e.message).slice(0,200),errorCategory:"processing"};
   }

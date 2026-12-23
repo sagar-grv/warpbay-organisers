@@ -122,7 +122,10 @@ for(const entry of entries){
   const old=stored.result;
   // Re-evaluation uses the same stored pages, so tuning the classifier never repeats the crawl.
   const useAi=aiRequested&&(!aiPilot||aiPilot.has(entry.domain));
-  const updated=old.pageEvidence?.length&&!old.failed?await evaluateEvidence(old.pageEvidence,{mode:useAi?'hybrid':'rules',fields:FIELDS.map(f=>f[0])}):old;
+  const checkpoint=new URL('ai-'+createHash('sha256').update(JSON.stringify([entry.domain,old.pageEvidence,process.env.NVIDIA_MODELS,process.version])).digest('hex')+'.json',dir);
+  const cached=useAi&&existsSync(checkpoint)?JSON.parse(readFileSync(checkpoint,'utf8')):null;
+  const updated=cached??(old.pageEvidence?.length&&!old.failed?await evaluateEvidence(old.pageEvidence,{mode:useAi?'hybrid':'rules',fields:FIELDS.map(f=>f[0])}):old);
+  if(useAi&&!cached)writeFileSync(checkpoint,JSON.stringify(updated));
   const pages=old.pageEvidence||[];
   results.push({...entry,result:updated,original:old.organizer??null,recoveredFrom:stored.recoveredFrom||"",priorPages:stored.priorPages||0,elapsedMs:old.durationMs||0,rendered:old.rendered||false,extraPages:old.extraPages||0,readPages:pages.filter(p=>!p.error&&!p.external&&p.text?.trim()).length,pages});
 }
@@ -155,7 +158,7 @@ const summary={expected:entries.length,completed:results.length,recovered:result
   const candidateRows=results.filter(row=>!selected||selected.has(row.domain));
   const baselineRows=baseline.filter(row=>!selected||selected.has(row.domain));
   const selectedBaseline=metrics(baselineRows),selectedWithAi=metrics(candidateRows);
-  const benchmarkBaseline=summary.baseline.reference.all,benchmarkWithAi=summary.reference.all;
+  const benchmarkBaseline=summary.baseline.reference,benchmarkWithAi=summary.reference.all;
   summary.ai={scope:selected?'stratified pilot on saved readable evidence':'all unresolved saved evidence',selectedSites:selected?.size??null,providerResponses:candidateRows.filter(row=>row.result.engine==='ai'||row.result.ai?.failed||row.result.ai?.unsupported).length,failures:candidateRows.filter(row=>row.result.ai?.failed).length,unsupported:candidateRows.filter(row=>row.result.ai?.unsupported).length,semanticOwners:candidateRows.filter(row=>row.result.evidence?.role?.some(e=>e.kind==='ai_semantic_ownership')).length,pilotComparison:selected?{selectedBaseline,selectedWithAi,benchmarkBaseline,benchmarkWithAi,expandOnlyIfBothImprove:benchmarkWithAi.precision>benchmarkBaseline.precision&&benchmarkWithAi.recall>benchmarkBaseline.recall}:undefined};
   summary.note='Historical labels are provisional. AI ran only on unresolved rule cases and accepted organiser claims required high certainty, exact first-party quotes, and event corroboration.';
  }
