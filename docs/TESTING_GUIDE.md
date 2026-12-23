@@ -77,7 +77,7 @@ The AI pilot is a measured experiment, not a guarantee of 80–90% recall. Keep 
 
 ## 5. Hosted preview and worker
 
-The preview requires its restricted screening database login, preview environment settings and an applied screening schema. The scheduled worker also requires a Cloud Run project, secrets and service accounts. Follow [preview setup](PREVIEW_DEPLOYMENT.md) and [the Cloud Run worker guide](CLOUD_RUN_WORKER.md) only after the database connection is available.
+The additive singleton worker lease migration is applied to the existing WarpBay Supabase database, with RLS and the restricted role's function grants verified. The Vercel preview still needs its restricted `SCREEN_DATABASE_URL` and preview environment variables; the local CLI has no Vercel token. The scheduled worker also requires a Cloud Run project, secrets and service accounts. Follow [preview setup](PREVIEW_DEPLOYMENT.md) and [the Cloud Run worker guide](CLOUD_RUN_WORKER.md) after Vercel's database connection is configured.
 
 On a disposable test job, verify that two scheduled triggers do not start two active crawlers, task claims remain unique, a worker crash is recovered after task lease expiry, and pause/cancel are respected. Confirm evidence and result pages load in the app, then repeat with the laptop worker stopped. Do not use a production job for crash or concurrency testing.
 
