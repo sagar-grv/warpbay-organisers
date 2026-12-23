@@ -101,7 +101,15 @@ function Input({onCreate,onCancel,aiAvailable,initial}){
   </div>;
 }
 
-function Evidence({id,row,onClose,onReview}){
+function Evidence({id,row,onClose,onReview,job,onRescan}){
+  const [depth,setDepth]=useState(Math.min(3,Number(job.depth||1)+1));
+  async function rescan(){
+    setSaving(true);setError("");
+    try{
+      const result=await post({name:"Depth "+depth+" - "+new URL(row.url).hostname,urls:[row.url],depth,fields:job.fields,mode:job.mode||"rules",conditions:job.conditions||""});
+      onRescan(result.jobId);
+    }catch(e){setError(e.message);setSaving(false);}
+  }
   const dialog=useRef(null);
   const [pages,setPages]=useState([]),[reason,setReason]=useState(""),[error,setError]=useState(""),[classification,setClassification]=useState(String(row.r?.organizer??null)),[saving,setSaving]=useState(false),[loading,setLoading]=useState(true);
   useEffect(()=>{
@@ -138,7 +146,17 @@ function Evidence({id,row,onClose,onReview}){
     <p>{row.r?.reason||row.error||"No evidence recorded yet."}</p>
     {facts.length>0&&<><h3>Discovered information</h3><div className="screen-fields">{facts.map(([k,t])=><label key={k}>{t}<b>{row.r.fields[k]}</b>{row.r?.fieldSources?.[k]&&<small><a href={row.r.fieldSources[k]} target="_blank" rel="noreferrer">Source</a></small>}</label>)}</div></>}
     {row.r?.missing?.length>0&&<p className="vs">Missing fields: {row.r.missing.map(k=>FIELDS.find(f=>f[0]===k)?.[1]||k).join(", ")}</p>}
-    {!!Object.keys(row.r?.scoreParts||{}).length&&<details className="focus-advanced"><summary>ICP score breakdown</summary><p>{Object.entries(row.r.scoreParts).map(([key,value])=>key+" "+value+"/25").join(" · ")}</p></details>}
+    {row.r?.scoreParts&&<details className="focus-advanced"><summary>ICP score breakdown · {row.r.score}/100</summary>
+      <p>Measures event evidence and page access at depth {job.depth}. Email and phone do not contribute to this score.</p>
+      {Object.entries({upcoming:"Upcoming events with a future date",eventPages:"Pages with recognised events",details:"Event dates and venues",links:"Share of internal pages successfully read"}).map(([k,label])=><div key={k}><b>{row.r.scoreParts[k]}/25</b> · {label}</div>)}
+      {!row.r.scoreParts.eventPages&&<p>No qualifying event pages found in this scan. The company may still organise events.</p>}
+    </details>}
+    {row.status==="done"&&row.r?.organizer==null&&<section className="screen-form">
+      <h3>Re-evaluate this website</h3>
+      <label>Scan depth (current: {job.depth})<select className="inp" value={depth} onChange={e=>setDepth(Number(e.target.value))}>{DEPTHS.map(([n,t])=><option key={n} value={n}>{n} · {t}</option>)}</select></label>
+      <small>{DEPTHS[depth-1][2]}. Saves a separate job and keeps this result.</small>
+      <button type="button" className="btn pri" disabled={saving} onClick={rescan}>Rescan this website</button>
+    </section>}
     <h3>Why this classification?</h3>
     {row.r?.evidence?.role?.some(e=>e.role==="provider")&&row.r.evidence.role.some(e=>e.role==="organiser")&&<p className="focus-notice">Mixed evidence. Confirm who runs the event before outreach.</p>}
     {row.r?.evidence?.role?.length?row.r.evidence.role.map((e,i)=><div className="focus-quote" key={i}><b>{e.role==="provider"?"Service provider":e.role==="organiser"?"Organiser":"Other evidence"}</b> · <a href={e.url} target="_blank" rel="noreferrer">{e.url}</a><p>{e.excerpt}</p></div>):<p className="vs">No conclusive role evidence was extracted.</p>}
@@ -253,6 +271,6 @@ export default function Jobs(){
       {!ready&&<div className="focus-empty"><p role="status" className="vs">Loading matching results…</p></div>}{ready&&results.length===0&&<div className="focus-empty"><p className="vs">{view==="review"?"No unresolved or failed websites match.":view==="sales"?"Verified organisers appear here after screening.":"No matching results."}</p></div>}
       {ready&&pageCount>1&&<div className="screen-toolbar focus-pagination"><button className="btn" disabled={!currentPage} onClick={()=>setPage(currentPage-1)}>Previous</button><span>Page {currentPage+1} of {pageCount}</span><button className="btn" disabled={currentPage+1>=pageCount} onClick={()=>setPage(currentPage+1)}>Next</button></div>}
     </section>
-    {evidence&&<Evidence key={id+evidence.url} id={id} row={evidence} onClose={closeEvidence} onReview={()=>{setEvidence(null);refresh();}}/>}
+    {evidence&&<Evidence key={id+evidence.url} id={id} row={evidence} job={detail.job} onRescan={next=>{select(next);setMsg("Single-site scan saved. Original results preserved.");refresh();}} onClose={closeEvidence} onReview={()=>{setEvidence(null);refresh();}}/>}
   </div>;
 }
