@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx";
 import {queue} from "../../../lib/screen-storage.js";
-import {normalize,MAX_URLS,FIELDS,MODES,exportRows,resultQuery,pageResults,label,FAILURE_CATEGORIES,SALES_STAGES} from "../../../lib/screen-shared.js";
+import {normalize,MAX_URLS,FIELDS,MODES,downloadTable,resultQuery,pageResults,label,FAILURE_CATEGORIES,SALES_STAGES} from "../../../lib/screen-shared.js";
 import {listJobs as legacyList,readJob as legacyRead} from "../../../lib/jobs.js";
 import {aiConfigured} from "../../../lib/screen-ai.js";
 import {evaluateEvidence} from "../../../lib/jobscan.js";
@@ -39,11 +39,15 @@ export async function GET(req) {
     const kind=sp.get("export");
     if(kind) {
       if(!["organizers","unverified","failed","all"].includes(kind))return fail("Unknown download");
-      const {head,rows}=exportRows(jr,kind);
+      const {head,rows}=downloadTable(jr,kind);
       const base=jr.job.name.replace(/[^\w-]+/g,"_")+"-"+kind;
       if(sp.get("format")==="xlsx") {
-        const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([head,...rows]),kind);
-        return new Response(XLSX.write(wb,{type:"buffer",bookType:"xlsx"}),{headers:{"content-type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","content-disposition":'attachment; filename="'+base+'.xlsx"'}});
+        if(rows.some(row=>row.some(value=>value.length>32767)))return fail("An entry exceeds Excel’s cell limit. Download CSV for the complete data.",422);
+        const wb=XLSX.utils.book_new();const sheet=XLSX.utils.aoa_to_sheet([head,...rows]);
+        sheet["!cols"]=head.map(h=>({wch:/description|history|evidence|reason|source|upcoming events/i.test(h)?54:26}));
+        sheet["!autofilter"]={ref:sheet["!ref"]};
+        XLSX.utils.book_append_sheet(wb,sheet,"Screening results");
+        return new Response(XLSX.write(wb,{type:"buffer",bookType:"xlsx",compression:true}),{headers:{"content-type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","content-disposition":'attachment; filename="'+base+'.xlsx"'}});
       }
       const quote=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
       return new Response("\uFEFF"+[head,...rows].map(r=>r.map(quote).join(",")).join("\r\n"),{headers:{"content-type":"text/csv; charset=utf-8","content-disposition":'attachment; filename="'+base+'.csv"'}});

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {normalize,exportRows} from "../lib/screen-shared.js";
+import {normalize,exportRows,downloadTable,pageResults,resultQuery} from "../lib/screen-shared.js";
 import {pageEvidence,combineEvidence} from "../lib/evidence.js";
 import {jobScan} from "../lib/jobscan.js";
 const url="https://sample.test/";
@@ -24,4 +24,16 @@ test("denied pages fail without retry or negative classification",async()=>{
  let calls=0;
  const result=await jobScan(url,{depth:2,render:false,mode:"rules",fetchPage:async()=>{calls++;return {url,ok:false,code:403}}});
  assert.equal(calls,1);assert.equal(result.failed,true);assert.equal(result.organizer,undefined);
+});
+
+test("readable downloads, formula protection and event location search",()=>{
+ const job={job:{fields:["events","event_city","email"]},rows:[{url,status:"done",r:{organizer:null,fields:{event_city:"Pune",email:"=unsafe"},missing:["phone"],evidence:{pages:[url],role:[{role:"provider",excerpt:"Business services",url}]},upcomingEvents:[{name:"Summit",venue:"Hall A"},{name:"Expo",venue:"Hall B"}]}}]};
+ assert.equal(pageResults(job,resultQuery(new URLSearchParams("geo=pune"))).totalMatching,1);
+ const {head,rows}=downloadTable(job,"all");
+ const row=Object.fromEntries(head.map((key,i)=>[key,rows[0][i]]));
+ assert.equal(row.Classification,"Needs review");
+ assert.match(row["Upcoming events"],/Summit.*Hall A\nExpo.*Hall B/);
+ assert.equal(row["Missing fields"],"Business phone");
+ assert.equal(row["Business email"],"'=unsafe");
+ assert.match(row["Supporting evidence"],/Business services/);
 });
