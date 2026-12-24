@@ -50,7 +50,7 @@ async function processTask(task){
   }
   try{
     const accepted=await db.finish(task,result);
-    console.log(accepted?"Processed":"Lease expired",task.url,result.failed?result.error:result.organizer,result.durationMs||0);
+    console.log(accepted?"Processed":"Lease expired",result.failed?"failed":result.organizer===true?"confirmed":result.organizer===false?"not-organiser":"review",result.durationMs||0);
   }catch(e){
     // The lease remains recoverable if a database connection is interrupted.
     console.error("Could not persist result; task will be recovered after its lease expires:",e.code||e.name);
@@ -62,7 +62,7 @@ function startTask(task){
   running.add(pending);
 }
 try{
-  console.log("WarpBay screening worker, concurrency",concurrency,job||"all jobs");
+  console.log("WarpBay screening worker, concurrency",concurrency,job?"one job":"all jobs");
   while(!stopping&&Date.now()<deadline){
     if(running.size>=concurrency){await Promise.race(running);continue;}
     let tasks;
@@ -86,4 +86,3 @@ try{
   await closeScreenBrowser();
   await db.close();
 }
-

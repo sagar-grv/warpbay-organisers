@@ -71,3 +71,7 @@ The 1,310-site historical benchmark (provisional labels) reached 83.96% referenc
 4. Verify external tester access and acceptance before production promotion. Main and production data remain unchanged by preview development.
 
 The original legacy research dashboard, Google Sheets/legacy routes and schemas remain in the repository for compatibility. The product uses the focused screening and lead-directory workspace; this document supersedes the previous plan's legacy module architecture.
+
+## Production cutover configuration
+
+Production uses the existing allow-list and legacy Supabase credentials and the same verified screening database through the restricted screening-only role. No legacy records are deleted or migrated. The main-branch GitHub screening workflow drains all ready tasks and runs an hourly recovery pass. It has a main-only environment and restricted database/optional NVIDIA secrets; public workflow logs omit submitted URLs. The existing legacy scanner has its own workflow and prior schedule to preserve legacy operation. The private ML weights remain local; hosted deterministic rules and optional manual AI review do not automatically promote unsupported ownership claims.

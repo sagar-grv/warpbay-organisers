@@ -9,6 +9,7 @@ import {queueScan} from "../../../lib/runner.js";
 export const dynamic="force-dynamic";
 export const runtime="nodejs";
 const fail=(error,status=400)=>Response.json({error},{status});
+const workerReviewAvailable=()=>process.env.SCREEN_WORKER_AI==="1"||(process.env.VERCEL_ENV==="preview"&&process.env.SCREEN_EXTERNAL_WORKER==="1");
 const workerInfo=()=>({canDispatch:process.env.VERCEL==="1"&&Boolean(process.env.GITHUB_DISPATCH_TOKEN),externalWorker:process.env.SCREEN_EXTERNAL_WORKER==="1"});
 const legacy=async id=>{const jr=await legacyRead(id);if(!jr)return null;const {m,...rest}=jr;return {...rest,legacy:true};};
 export async function GET(req) {
@@ -18,13 +19,13 @@ export async function GET(req) {
     if(!id) {
       const jobs=await db.list();
       const old=await legacyList().catch(()=>[]);
-      return Response.json({jobs:[...jobs,...old.map(j=>({...j,legacy:true}))],aiConfigured:aiConfigured(),workerReview:process.env.VERCEL_ENV==="preview"&&process.env.SCREEN_EXTERNAL_WORKER==="1"});
+      return Response.json({jobs:[...jobs,...old.map(j=>({...j,legacy:true}))],aiConfigured:aiConfigured(),workerReview:workerReviewAvailable()});
     }
     if(sp.has("task")){
       const jr=db.readTask?await db.readTask(id,sp.get("task")):await db.read(id);
       const row=jr?.rows.find(r=>r.url===sp.get("task"));
       if(!row)return fail("Result not found",404);
-      return Response.json({job:jr.job,row,workerReview:process.env.VERCEL_ENV==="preview"&&process.env.SCREEN_EXTERNAL_WORKER==="1"});
+      return Response.json({job:jr.job,row,workerReview:workerReviewAvailable()});
     }
     if(sp.has("retry")){
       const kind=sp.get("retry");
@@ -116,7 +117,7 @@ export async function POST(req) {
     if(![1,2,3].includes(depth)||!MODES.includes(mode))return fail("Invalid depth or AI mode");
     const conditions=String(body.conditions||"").trim().slice(0,2000);
     if(mode==="rules"&&conditions)return fail("Custom screening conditions require hybrid or AI-assisted mode");
-    const workerReview=mode==="ai"&&process.env.VERCEL_ENV==="preview"&&process.env.SCREEN_EXTERNAL_WORKER==="1"&&urls.length===1&&!conditions&&body.reviewOf;
+    const workerReview=mode==="ai"&&workerReviewAvailable()&&urls.length===1&&!conditions&&body.reviewOf;
     if(workerReview){
       const original=await db.readTask(body.reviewOf,urls[0]);
       if(!original?.rows.some(r=>r.url===urls[0]&&r.status==="done"&&r.r?.organizer==null))return fail("Select an unresolved website for AI review.");

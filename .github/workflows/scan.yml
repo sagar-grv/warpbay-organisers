@@ -1,12 +1,15 @@
 name: scan
 on:
+  schedule:
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       job:
-        description: "Preview screening job UUID"
-        required: true
+        description: "Screening job UUID (production drains all ready jobs)"
+        required: false
+        default: ""
       batch:
-        description: "Concurrent websites (1–20)"
+        description: "Concurrent websites (1-20)"
         required: false
         default: "5"
       depth:
@@ -16,12 +19,12 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: warpbay-screening-preview
+  group: warpbay-screening
   cancel-in-progress: false
 jobs:
   scan:
-    if: github.ref_name == 'preview/lead-intelligence-20261221'
-    environment: warpbay-screening-preview-20261221
+    if: github.ref_name == 'main' || (github.ref_name == 'preview/lead-intelligence-20261221' && github.event_name == 'workflow_dispatch')
+    environment: ${{ github.ref_name == 'main' && 'warpbay-screening-production' || 'warpbay-screening-preview-20261221' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -29,17 +32,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
       - run: npm ci --omit=dev
-      - name: Process screening preview job
+      - name: Process screening queue
         env:
           STORAGE: supabase
-          SCREEN_DATABASE_URL: ${{ secrets.WARP_PREVIEW_DATABASE_URL }}
-          JOB_ID: ${{ inputs.job }}
-          WORKER_CONCURRENCY: ${{ inputs.batch }}
+          SCREEN_DATABASE_URL: ${{ secrets.WARP_SCREEN_DATABASE_URL || secrets.WARP_PREVIEW_DATABASE_URL }}
+          NVIDIA_API_KEY: ${{ secrets.WARP_NVIDIA_API_KEY }}
+          NVIDIA_MODELS: nvidia/nemotron-3.5-lightning-30b-a3b
+          SCREEN_MANUAL_AI: "1"
+          SCREEN_AI_SEMANTIC: "1"
+          CRAWLEE_LOG_LEVEL: "OFF"
+          REQUESTED_JOB_ID: ${{ inputs.job }}
+          WORKER_CONCURRENCY: ${{ inputs.batch || '5' }}
           RUN_MINUTES: "38"
+          IDLE_EXIT_SECONDS: "15"
         run: |
-          if [[ ! "$JOB_ID" =~ ^[0-9a-f-]{36}$ ]] || [[ -z "$SCREEN_DATABASE_URL" ]]; then
-            echo "A preview job UUID and restricted preview database connection are required."
+          if [[ -z "$SCREEN_DATABASE_URL" ]] || [[ -n "$REQUESTED_JOB_ID" && ! "$REQUESTED_JOB_ID" =~ ^[0-9a-f-]{36}$ ]]; then
+            echo "A valid restricted screening connection and optional job UUID are required."
             exit 1
+          fi
+          # Production drains the shared queue so a superseded pending workflow never strands its job.
+          if [[ "$GITHUB_REF_NAME" == "main" ]]; then
+            unset JOB_ID
+          else
+            if [[ -z "$REQUESTED_JOB_ID" ]]; then exit 1; fi
+            export JOB_ID="$REQUESTED_JOB_ID"
           fi
           node scripts/screen-worker.mjs

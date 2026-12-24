@@ -1,0 +1,44 @@
+name: legacy scan
+
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Job id to run (leave empty to scan the general queue)"
+        required: false
+        default: ""
+      batch:
+        description: "How many queued URLs to scan this run"
+        required: false
+        default: "5"
+      depth:
+        description: "Crawl depth (1 = home page only)"
+        required: false
+        default: "1"
+
+concurrency:
+  group: warpbay-legacy-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --omit=dev || npm install --omit=dev
+      - name: Scan a batch
+        env:
+          STORAGE: supabase
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          JOB_ID: ${{ github.event.inputs.job || '' }}
+          BATCH: ${{ github.event.inputs.batch || '5' }}
+          DEPTH: ${{ github.event.inputs.depth || '1' }}
+        run: node scripts/scan-runner.mjs > "$RUNNER_TEMP/warpbay-legacy-scan.log" 2>&1
