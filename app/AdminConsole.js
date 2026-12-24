@@ -30,12 +30,12 @@ export default function AdminConsole(){
   {error&&<p role="alert" className="focus-notice">{error}</p>}
   {message&&<p role="status" className="focus-notice">{message}</p>}
   <section className="card screen-panel"><h2>Account permissions</h2><p className="vs"><b>Viewer:</b> read and export leads. <b>Operator:</b> also start scans and review leads. <b>Administrator:</b> also manage access and resource limits. Existing accounts default to viewer.</p>
-   {!data?<p>{busy?"Loading accountsâ€¦":"Accounts unavailable. Refresh to retry."}</p>:<>
+   {!data?<p>{busy?"Loading accounts…":"Accounts unavailable. Refresh to retry."}</p>:<>
     <form className="bar" onSubmit={e=>{e.preventDefault();change(email,"add");}} style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:16}}>
      <label htmlFor="admin-email">Invite by email</label><input id="admin-email" className="inp" type="email" maxLength={254} required value={email} onChange={e=>setEmail(e.target.value)} placeholder="colleague@example.com"/>
      <button className="btn pri" disabled={busy||!email.trim()}>Add viewer</button>
     </form>
-    <p className="vs">{data.admins.length} administrators Â· {data.accounts.filter(a=>!data.admins.includes(a.email)).length} team accounts</p>
+    <p className="vs">{data.admins.length} {data.admins.length===1?"administrator":"administrators"} · {data.accounts.filter(a=>!data.admins.includes(a.email)).length} team accounts</p>
     <div className="screen-table-scroll"><table className="screen-table"><thead><tr><th scope="col">Account</th><th scope="col">Role</th><th scope="col">Access</th></tr></thead><tbody>
      {data.admins.map(a=><tr key={a}><td>{a}{a===data.me?" (you)":""}</td><td>Administrator</td><td>Protected</td></tr>)}
      {data.accounts.filter(a=>!data.admins.includes(a.email)).map(a=><tr key={a.email}><td>{a.email}</td><td><select aria-label={"Role for "+a.email} value={a.role} disabled={busy} onChange={e=>change(a.email,"role",e.target.value)}><option value="viewer">Viewer</option><option value="operator">Operator</option></select></td><td><button className="btn" disabled={busy} onClick={()=>change(a.email,"remove")}>Remove access</button></td></tr>)}
@@ -44,7 +44,7 @@ export default function AdminConsole(){
   </section>
   <ResourceControls/>
   <section className="card screen-panel"><h2>Recent administration activity</h2><p className="vs">Latest 50 account and resource changes. Refresh on demand; no background polling.</p>
-   {audit===null?<p role="status">Audit is temporarily unavailable.</p>:!audit.length?<p className="vs">No administration changes recorded.</p>:<div className="screen-table-scroll"><table className="screen-table"><thead><tr><th>Time</th><th>Administrator</th><th>Change</th></tr></thead><tbody>{audit.map((a,i)=><tr key={a.at+":"+i}><td>{new Date(a.at).toLocaleString()}</td><td>{a.user}</td><td>{a.action} Â· {a.area} Â· {a.target}<br/>{a.detail}</td></tr>)}</tbody></table></div>}
+   {audit===null?<p role="status">Audit is temporarily unavailable.</p>:!audit.length?<p className="vs">No administration changes recorded.</p>:<div className="screen-table-scroll"><table className="screen-table"><thead><tr><th>Time</th><th>Administrator</th><th>Change</th></tr></thead><tbody>{audit.map((a,i)=><tr key={a.at+":"+i}><td>{new Date(a.at).toLocaleString()}</td><td>{a.user}</td><td>{a.action} · {a.area} · {a.target}<br/>{a.detail}</td></tr>)}</tbody></table></div>}
   </section>
  </section>;
 }

@@ -139,7 +139,7 @@ body{font:14px/1.55 var(--sans);letter-spacing:0;transition:none}
 .focus-overlay .screen-evidence h2{font-size:21px;overflow-wrap:anywhere}
 .focus-progress-panel .focus-summary .screen-metric{background:var(--bg)}
 .screen-table .admin-usage{min-width:90px;display:grid;gap:4px;font-variant-numeric:tabular-nums}
-.admin-usage progress{width:100%;height:7px;accent-color:var(--accent)}
+.admin-usage progress{width:100%;height:7px;accent-color:var(--accent);appearance:none;border:0;border-radius:20px;overflow:hidden;background:var(--soft)}.admin-usage progress::-webkit-progress-bar{background:var(--soft)}.admin-usage progress::-webkit-progress-value{background:var(--accent)}.admin-usage progress::-moz-progress-bar{background:var(--accent)}
 .login{background:var(--bg);min-height:100dvh;display:grid;place-items:stretch;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:0}
 .login-intro{align-self:stretch;background:#122b59;color:#fff;padding:clamp(32px,6vw,88px);display:flex;flex-direction:column;justify-content:center;gap:24px;position:relative;overflow:hidden}
 .login-intro:after{content:"";position:absolute;width:390px;height:390px;right:-170px;bottom:-150px;border:1px solid #ffffff30;border-radius:50%;box-shadow:0 0 0 45px #ffffff0b,0 0 0 95px #ffffff09;pointer-events:none}
