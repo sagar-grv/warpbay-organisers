@@ -43,10 +43,10 @@ export default function Page() {
     <aside className="workspace-sidebar">
       <div className="workspace-brand"><span className="workspace-wordmark" role="img" aria-label="WarpBay"/><span className="workspace-product">LEAD INTELLIGENCE</span></div>
       <nav className="workspace-nav" aria-label="Workspace navigation">
-        <span className="workspace-nav-label">RESEARCH</span>
+        <span className="workspace-nav-label">Research</span>
         <button aria-current={area==="jobs"?"page":undefined} onClick={()=>navigate("jobs")}><WorkspaceIcon name="jobs"/> <span>Screening jobs</span></button>
         <button aria-current={area==="catalog"?"page":undefined} onClick={()=>navigate("catalog")}><WorkspaceIcon name="catalog"/> <span>Lead directory</span></button>
-        {identity?.admin&&<><span className="workspace-nav-label workspace-admin-label">MANAGEMENT</span><button aria-current={area==="admin"?"page":undefined} onClick={()=>navigate("admin")}><WorkspaceIcon name="admin"/> <span>Admin console</span></button></>}
+        {identity?.admin&&<><span className="workspace-nav-label workspace-admin-label">Management</span><button aria-current={area==="admin"?"page":undefined} onClick={()=>navigate("admin")}><WorkspaceIcon name="admin"/> <span>Admin console</span></button></>}
       </nav>
       <div className="workspace-sidebar-footer"><div className="workspace-free"><span className="workspace-free-dot"/> <span><b>Resource protection</b><small>Free-tier guardrails active</small></span></div><div className="workspace-profile"><div className="workspace-avatar" aria-hidden="true">{identity?.email?.charAt(0).toUpperCase()||"W"}</div><div><b>{identity?.role==="admin"?"Administrator":identity?.role==="operator"?"Operator":identity?.role==="viewer"?"Viewer":"Workspace member"}</b><small title={identity?.email}>{identity?.email||"WarpBay workspace"}</small></div></div></div>
     </aside>
@@ -55,7 +55,7 @@ export default function Page() {
         <div className="workspace-crumb"><span>Lead intelligence</span><WorkspaceIcon name="chevron" size={15}/><strong>{title}</strong></div>
         <div className="workspace-actions"><button className="btn workspace-theme" aria-label="Change color theme" title={theme==="dark"?"Light mode":"Dark mode"} onClick={()=>setTheme(t=>t==="dark"?"light":"dark")}><WorkspaceIcon name={theme==="dark"?"sun":"moon"} size={18}/><span>{theme==="dark"?"Light":"Dark"}</span></button><button className="btn" onClick={signOut}><WorkspaceIcon name="logout" size={17}/><span>Sign out</span></button></div>
       </header>
-      <main id="workspace-content" className="focus-main" tabIndex={-1}>
+      <main id="workspace-content" className="focus-main" data-view={view} tabIndex={-1}>
        {identityError&&<div role="alert" className="focus-notice">{identityError} <button className="btn" onClick={()=>location.reload()}>Reload</button></div>}
        {view==="admin"&&identity?.admin?<AdminConsole/>:<Jobs key={nav.revision} initialView={nav.view==="catalog"?"catalog":"jobs"} onViewChange={setView} permissions={identity?.permissions||[]}/>}
       </main>

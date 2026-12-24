@@ -30,3 +30,13 @@ Run the existing regression suite and build, then the optional browser smoke tes
 - node scripts/ui-smoke.mjs
 
 Set CHROME_PATH if Chrome is installed outside its standard path. The test creates temporary synthetic records, signs into a localhost-only instance, blocks external browser requests, and checks the import form, job list and filters, evidence dialog, directory filters, admin sections, light/dark mode and desktop/mobile overflow. Screenshots are saved to the temporary test directory printed by the script. No live scans or production writes.
+
+## Apple-inspired polish layer
+The latest presentation refinement lives in app/polish.css, on top of the established brand and data components. It applies Apple's Human Interface Guidelines as inspiration, not an Apple-branded clone:
+- [Design principles](https://developer.apple.com/design/human-interface-guidelines/design-principles): preserve the research workflow and give content priority; eliminate redundant labels and gratuitous ornament.
+- [Typography](https://developer.apple.com/design/human-interface-guidelines/typography): platform system font stack, clear titles and subordinate labels, readable values. No bundled Apple fonts or remote fonts.
+- [Materials](https://developer.apple.com/design/human-interface-guidelines/materials): frosted navigation and toolbar only; data surfaces remain opaque for legibility. Solid fallback for browsers without blur or with reduced-transparency preference. Existing official brand mark adapted to light/dark chrome.
+- [Motion](https://developer.apple.com/design/human-interface-guidelines/motion): 150 ms hover/press, 260 ms selection, 320 ms entry and evidence sheet; chart segments and actual progress values animate without invented data or waiting for animation. Loading skeleton pulses only while loading. Reduced motion disables all transitions and animation; keyboard interactions remain unchanged.
+- [Layout](https://developer.apple.com/design/human-interface-guidelines/layout): spacious rounded groups, an inset desktop sidebar, a floating compact mobile navigation bar with safe-area clearance, segmented job-result controls, and a mobile evidence sheet. Dense company tables retain legible, stable content.
+
+The browser smoke test checks desktop and mobile, floating navigation, content entry animation, reduced-motion behavior, and the loaded admin controls. No extra dependencies, API calls, or production data changes.
