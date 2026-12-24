@@ -26,7 +26,7 @@ export default function AdminConsole(){
   }catch(e){setError(e.message);setBusy(false);}
  }
  return <section className="screen-app" aria-label="Administration">
-  <div className="screen-toolbar"><div><h1>Admin console</h1><p className="vs">Control account access and monitor operations. Administrator access is managed in deployment configuration, never through this screen.</p></div><button className="btn" onClick={load} disabled={busy}>Refresh</button></div>
+  <div className="screen-toolbar focus-heading"><div><h1>Admin console</h1><p className="vs">Control account access and monitor operations. Administrator access is managed in deployment configuration, never through this screen.</p></div><button className="btn" onClick={load} disabled={busy}>Refresh</button></div>
   {error&&<p role="alert" className="focus-notice">{error}</p>}
   {message&&<p role="status" className="focus-notice">{message}</p>}
   <section className="card screen-panel"><h2>Account permissions</h2><p className="vs"><b>Viewer:</b> read and export leads. <b>Operator:</b> also start scans and review leads. <b>Administrator:</b> also manage access and resource limits. Existing accounts default to viewer.</p>
@@ -71,7 +71,7 @@ function ResourceControls(){
     <label style={{display:"block",margin:"16px 0"}}><input type="checkbox" checked={!!draft.paused} disabled={busy} onChange={e=>setDraft({...draft,paused:e.target.checked})}/> Pause all screening</label>
     <div className="screen-table-scroll"><table className="screen-table"><thead><tr><th scope="col">Resource</th><th scope="col">Usage</th><th scope="col">Limit</th><th scope="col">Safety ceiling</th></tr></thead><tbody>{Object.entries(labels).map(([key,label])=>{
      const used=data.usage?.[key==="maxPending"?"pending":key==="maxDbBytes"?"dbBytes":key];
-     return <tr key={key}><td><label htmlFor={"limit-"+key}>{label}</label></td><td>{format(used)}</td><td><input id={"limit-"+key} className="inp" style={{width:155}} type="number" min={key==="maxPending"?1:key==="maxDbBytes"?1000000:0} step="1" max={data.ceilings?.[key]} value={draft[key]??""} required disabled={busy} onChange={e=>setDraft({...draft,[key]:e.target.value})}/></td><td>{format(data.ceilings?.[key])}</td></tr>;
+     return <tr key={key}><td><label htmlFor={"limit-"+key}>{label}</label></td><td><div className="admin-usage"><span>{format(used)}</span><progress aria-label={label+" usage"} value={Number(used)||0} max={Number(data.policy?.[key])||1}/></div></td><td><input id={"limit-"+key} className="inp" style={{width:155}} type="number" min={key==="maxPending"?1:key==="maxDbBytes"?1000000:0} step="1" max={data.ceilings?.[key]} value={draft[key]??""} required disabled={busy} onChange={e=>setDraft({...draft,[key]:e.target.value})}/></td><td>{format(data.ceilings?.[key])}</td></tr>;
     })}</tbody></table></div>
     <p className="vs">Lowering a limit below current usage pauses new work until the relevant counter resets or usage falls. Queued work is retained.</p>
     <button className="btn pri" disabled={busy}>Save resource limits</button>

@@ -85,21 +85,21 @@ function Input({onCreate,onCancel,aiAvailable,initial,resource}){
     {initial&&<div className="focus-notice">This is a separate retry job. The original screening results will remain available.</div>}
     <div className="screen-grid">
       <section className="card screen-panel">
-        <h2>Websites</h2><p className="vs">Upload a CSV or Excel list, or paste website addresses.</p>
-        <div className="focus-upload"><input className="focus-file-input" id="screen-file" type="file" accept=".csv,.xlsx,.xls" onChange={e=>pick(e.target.files[0])}/><label className="btn focus-file" htmlFor="screen-file">Upload CSV or Excel file</label></div>
+        <div className="workflow-step"><span>01</span> Import websites</div><h2>Website list</h2><p className="vs">Upload a CSV or Excel list, or paste website addresses.</p>
+        <div className="focus-upload"><input className="focus-file-input" id="screen-file" type="file" accept=".csv,.xlsx,.xls" onChange={e=>pick(e.target.files[0])}/><label className="btn focus-file" htmlFor="screen-file"><span className="upload-glyph" aria-hidden="true">↑</span><strong>Choose CSV or Excel file</strong><small>Up to 15 MB · CSV, XLSX, XLS</small></label></div>
         {Object.keys(sheets).length>0?<div className="screen-form">
           <label>Worksheet<select value={sheet} onChange={e=>choose(sheets,e.target.value)}>{sheetsInfo.length>1&&<option value={ALL_SHEETS}>All data worksheets ({sheetsInfo.length})</option>}{Object.keys(sheets).map(n=><option key={n}>{n}</option>)}</select></label>
           {sheet===ALL_SHEETS?<p className="vs">{sheetsInfo.map(info=>`${info.name.trim()} — ${number(info.valid)} websites`).join(" · ")}</p>:<><label>Website column<select value={column} onChange={e=>setColumn(+e.target.value)}>{Array.from({length:Math.max(...rows.slice(0,10).map(r=>r.length),1)},(_,i)=><option key={i} value={i}>{header?String(rows[0]?.[i]||"Column "+(i+1)):"Column "+(i+1)}</option>)}</select></label>
           <label><input type="checkbox" checked={header} onChange={e=>setHeader(e.target.checked)}/> First row contains headers</label></>}
           <button className="btn" onClick={()=>{setSheets({});setSheet("");}}>Clear file</button>
-        </div>:<textarea aria-label="Website addresses" rows={8} value={pasted} onChange={e=>setPasted(e.target.value)} placeholder={"example.com\nhttps://another-company.com"}/>}
+        </div>:<><label htmlFor="website-addresses" className="paste-label">Or paste website addresses</label><textarea id="website-addresses" aria-label="Website addresses" rows={8} value={pasted} onChange={e=>setPasted(e.target.value)} placeholder={"example.com\nhttps://another-company.com"}/></>}
         <div className="screen-preview"><b>{number(preview.urls.length)} valid websites</b><span>{number(preview.dup)} duplicates · {number(preview.bad)} invalid</span></div>
         {preview.urls.slice(0,5).map(u=><div className="screen-url" key={u}>{u}</div>)}
         {preview.urls.length>5&&<small className="vs">And {number(preview.urls.length-5)} more</small>}
         {raw.length>MAX_URLS&&<p role="alert">A job can contain up to {number(MAX_URLS)} website addresses.</p>}
       </section>
       <section className="card screen-panel">
-        <h2>Screening settings</h2>
+        <div className="workflow-step"><span>02</span> Configure screening</div><h2>Screening settings</h2>
         <label>Job name<input value={name} onChange={e=>setName(e.target.value)} placeholder="Exhibition prospects"/></label>
         <h3>How thoroughly should we screen?</h3>
         {DEPTHS.map(([d,t,desc])=><label key={d} className={"screen-radio"+(d===depth?" is-selected":"")}><input type="radio" name="depth" checked={d===depth} onChange={()=>setDepth(d)}/><span><b>{t}{d===2&&<small className="focus-rec">Recommended</small>}</b><small>{desc}</small></span></label>)}
@@ -204,12 +204,12 @@ function ExportControl({id,view}){
   </div>;
 }
 
-export default function Jobs({permissions=[]}){
+export default function Jobs({permissions=[],initialView="jobs",onViewChange}){
   const canScan=permissions.includes("scan"),canReview=permissions.includes("review"),canExport=permissions.includes("export");
   const [jobsPage,setJobsPage]=useState(0),[jobsMeta,setJobsMeta]=useState({page:0,total:0,pageSize:50}),[resource,setResource]=useState(null);
   const [workerReview,setWorkerReview]=useState(false);
   const [catalogEvidence,setCatalogEvidence]=useState(null),[catalogError,setCatalogError]=useState("");
-  const [jobs,setJobs]=useState([]),[id,setId]=useState(""),[detail,setDetail]=useState(null),[view,setView]=useState("jobs"),[aiAvailable,setAiAvailable]=useState(false),[initial,setInitial]=useState(null),[loading,setLoading]=useState(true),[revision,setRevision]=useState(0),[loadedQuery,setLoadedQuery]=useState("");
+  const [jobs,setJobs]=useState([]),[id,setId]=useState(""),[detail,setDetail]=useState(null),[view,setView]=useState(initialView),[aiAvailable,setAiAvailable]=useState(false),[initial,setInitial]=useState(null),[loading,setLoading]=useState(true),[revision,setRevision]=useState(0),[loadedQuery,setLoadedQuery]=useState("");
   const [filters,setFilters]=useState(FILTERS),[page,setPage]=useState(0),[evidence,setEvidence]=useState(null),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false);
   const refresh=useCallback(()=>setRevision(x=>x+1),[]);
   const closeEvidence=useCallback(()=>setEvidence(null),[]);
@@ -246,7 +246,7 @@ export default function Jobs({permissions=[]}){
   },[id,queryKey,revision]);
 
   const changeFilter=(key,value)=>{setFilters(f=>({...f,[key]:value,...(key==="failure"&&value?{category:"FAILED"}:key==="category"&&value!=="FAILED"?{failure:""}:{})}));setPage(0);};
-  const changeView=tab=>{setView(tab);setFilters(FILTERS);setPage(0);setEvidence(null);};
+  const changeView=tab=>{setView(tab);onViewChange?.(tab);setFilters(FILTERS);setPage(0);setEvidence(null);};
   const select=jobId=>{setId(jobId);setDetail(null);changeView("results");};
   const create=(prefill=null)=>{setId("");setDetail(null);setInitial(prefill);changeView("new");setMsg("");};
   const back=()=>{setId("");setDetail(null);changeView("jobs");setMsg("");setCatalogEvidence(null);};
@@ -275,13 +275,13 @@ export default function Jobs({permissions=[]}){
   if(view==="catalog")return <>{catalogError&&<p role="alert">{catalogError}</p>}<LeadDirectory permissions={permissions} revision={revision} onBack={back} onOpenJob={select} onEvidence={openCatalogEvidence} onStage={updateCatalogStage}/>{catalogEvidence&&<Evidence key={catalogEvidence.job.id+catalogEvidence.row.url} id={catalogEvidence.job.id} row={catalogEvidence.row} job={catalogEvidence.job} workerReview={catalogEvidence.workerReview} canScan={canScan} canReview={canReview} onClose={closeCatalogEvidence} onReview={()=>{closeCatalogEvidence();refresh();}} onRescan={next=>{closeCatalogEvidence();select(next);refresh();}}/>}</>;
   if(view==="new"&&canScan)return <Input resource={resource} key={initial?.name||"new"} initial={initial} aiAvailable={aiAvailable} onCancel={back} onCreate={(jobId,message)=>{select(jobId);setMsg(message);refresh();}}/>;
   if(view==="jobs")return <div className="screen-app">
-    <div className="screen-toolbar focus-heading"><div><h1>Screening jobs</h1><p className="vs">Upload websites, check organiser evidence, then export verified leads.</p></div><div className="bar"><button className="btn" onClick={()=>{setId("");changeView("catalog");}}>Lead directory</button><button className="btn" onClick={refresh}>Refresh</button>{canScan&&<button className="btn pri" onClick={()=>create()}>New job</button>}</div></div>
+    <div className="screen-toolbar focus-heading"><div><h1>Screening jobs</h1><p className="vs">Upload websites, check organiser evidence, then export verified leads.</p></div><div className="bar"><button className="btn" onClick={refresh}>Refresh</button>{canScan&&<button className="btn pri" onClick={()=>create()}>New job</button>}</div></div>
     {msg&&<p className="focus-notice" role="status">{msg}</p>}
-    {resource&&<p className="focus-notice" role="status"><b>Free-only mode:</b> rules-first screening; external AI paused.  {number(resource.usage?.dailyAttempts)} / {number(resource.policy?.dailyAttempts)} attempts today · {number(resource.usage?.monthlyAttempts)} / {number(resource.policy?.monthlyAttempts)} this UTC month. {resource.canScan?"":"New processing is paused until the budget resets or an administrator resumes it."}</p>}
-    <div className="screen-kpis focus-summary">{[["Page: website scans processed",processed],["Confirmed organisers",sum(jobs,"organizer")],["Keyword-qualified only",jobs.reduce((n,j)=>n+(j.metrics?.keywordOnly||0),0)],["Needs review",sum(jobs,"unverified")],["Upcoming events",jobs.reduce((n,j)=>n+(j.metrics?.upcoming||0),0)]].map(([name,value])=><div key={name} className="card screen-metric"><span>{name}</span><strong>{number(value)}</strong></div>)}</div>
+    {resource&&<div className="resource-banner" role="status"><div><span className="resource-tag">FREE MODE</span><b>Resource budget</b><small>Rules-first screening · external AI disabled</small></div><div className="resource-meter"><span>Daily attempts <strong>{number(resource.usage?.dailyAttempts)} / {number(resource.policy?.dailyAttempts)}</strong></span><progress max={resource.policy?.dailyAttempts||1} value={resource.usage?.dailyAttempts||0} aria-label="Daily resource usage"/></div><div className="resource-meter"><span>Monthly attempts <strong>{number(resource.usage?.monthlyAttempts)} / {number(resource.policy?.monthlyAttempts)}</strong></span><progress max={resource.policy?.monthlyAttempts||1} value={resource.usage?.monthlyAttempts||0} aria-label="Monthly resource usage"/></div>{!resource.canScan&&<p className="resource-warning">Processing paused until budget resets or an administrator resumes it.</p>}</div>}
+    <div className="screen-kpis focus-summary">{[["Websites processed (page)",processed],["Confirmed organisers (page)",sum(jobs,"organizer")],["Keyword-qualified (page)",jobs.reduce((n,j)=>n+(j.metrics?.keywordOnly||0),0)],["Needs review (page)",sum(jobs,"unverified")],["Upcoming events (page)",jobs.reduce((n,j)=>n+(j.metrics?.upcoming||0),0)]].map(([name,value])=><div key={name} className="card screen-metric"><span>{name}</span><strong>{number(value)}</strong></div>)}</div>
     <section className="card screen-panel">
       <div className="screen-toolbar"><h2>All jobs</h2><span className="vs">{number(jobsMeta.total)} jobs overall · Showing page {jobsMeta.page+1}</span></div>
-      {loading?<p className="vs">Loading screening jobs…</p>:jobs.length?jobs.map(j=><button className="screen-job focus-job" data-job-id={j.id} key={j.id} onClick={()=>select(j.id)}><span><b>{j.name}</b><small>Depth {j.depth} · {j.total} websites</small></span><span className="screen-progress"><progress aria-label="Job progress" max={j.total||1} value={j.total-(j.counts?.waiting||0)}/><small>{j.total-(j.counts?.waiting||0)} of {j.total} processed</small></span><span><b>{j.counts?.organizer||0}</b><small>Confirmed organisers</small></span><JobStatus state={j.state}/><span className="focus-arrow" aria-hidden="true">→</span></button>):<div className="focus-empty"><h3>No screening jobs yet</h3><p className="vs">Start with a website list to find relevant organisers.</p>{canScan&&<button className="btn pri" onClick={()=>create()}>Create first job</button>}</div>}
+      {loading?<p className="vs">Loading screening jobs…</p>:jobs.length?jobs.map(j=><button className="screen-job focus-job" data-job-id={j.id} key={j.id} onClick={()=>select(j.id)}><span><b>{j.name}</b><small>Depth {j.depth} · {j.total} websites</small></span><span className="screen-progress"><progress aria-label="Job progress" max={j.total||1} value={j.total-(j.counts?.waiting||0)}/><small>{j.total-(j.counts?.waiting||0)} of {j.total} processed</small></span><span><b>{j.counts?.organizer||0}</b><small>Confirmed organisers</small></span><JobStatus state={j.state}/><span className="focus-arrow" aria-hidden="true">→</span></button>):<div className="focus-empty"><div className="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 13h8M8 17h5"/></svg></div><h3>No screening jobs yet</h3><p className="vs">Start with a website list to find relevant organisers.</p>{canScan&&<button className="btn pri" onClick={()=>create()}>Create first job</button>}</div>}
       {jobsMeta.total>jobsMeta.pageSize&&<div className="screen-toolbar focus-pagination"><button className="btn" disabled={jobsMeta.page===0} onClick={()=>setJobsPage(jobsMeta.page-1)}>Previous jobs</button><span>Page {jobsMeta.page+1} of {Math.ceil(jobsMeta.total/jobsMeta.pageSize)}</span><button className="btn" disabled={(jobsMeta.page+1)*jobsMeta.pageSize>=jobsMeta.total} onClick={()=>setJobsPage(jobsMeta.page+1)}>Next jobs</button></div>}
     </section>
   </div>;
@@ -290,7 +290,7 @@ export default function Jobs({permissions=[]}){
   const allowed=filterCategories(view);
   return <div className="screen-app">
     <button className="btn focus-back" onClick={back}>← All jobs</button>
-    <div className="screen-toolbar focus-heading"><div><h1>{detail.job.name}</h1><div className="focus-job-meta"><JobStatus state={detail.state}/><span>{detail.job.total} websites · Depth {detail.job.depth}</span></div></div><div className="bar"><button className="btn" onClick={()=>{setId("");changeView("catalog");}}>Lead directory</button><button className="btn" onClick={refresh}>Refresh</button>{canScan&&<button className="btn pri" onClick={()=>create()}>New job</button>}</div></div>
+    <div className="screen-toolbar focus-heading"><div><h1>{detail.job.name}</h1><div className="focus-job-meta"><JobStatus state={detail.state}/><span>{detail.job.total} websites · Depth {detail.job.depth}</span></div></div><div className="bar"><button className="btn" onClick={refresh}>Refresh</button>{canScan&&<button className="btn pri" onClick={()=>create()}>New job</button>}</div></div>
     {msg&&<p className="focus-notice" role="status">{msg}</p>}
     <section className="card screen-panel focus-progress-panel">
       {detail.resource&&!detail.resource.canScan&&<p className="focus-notice">{detail.resource.blocked.join("; ")}. Queued websites remain saved.</p>}
