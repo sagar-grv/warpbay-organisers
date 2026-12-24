@@ -26,10 +26,10 @@ export default function AdminConsole(){
   }catch(e){setError(e.message);setBusy(false);}
  }
  return <section className="screen-app" aria-label="Administration">
-  <div className="screen-toolbar focus-heading"><div><h1>Admin console</h1><p className="vs">Control account access and monitor operations. Administrator access is managed in deployment configuration, never through this screen.</p></div><button className="btn" onClick={load} disabled={busy}>Refresh</button></div>
+  <header className="workbench-heading"><div><div className="eyebrow"><span>03</span> WORKSPACE MANAGEMENT</div><h1>Admin console</h1><p>Manage people, permissions and safe processing limits.</p></div><button className="btn" onClick={load} disabled={busy}>Refresh</button></header><nav className="admin-section-nav" aria-label="Administration sections"><a href="#team-access">Team access</a><a href="#resource-protection">Resource protection</a><a href="#admin-activity">Audit log</a></nav>
   {error&&<p role="alert" className="focus-notice">{error}</p>}
   {message&&<p role="status" className="focus-notice">{message}</p>}
-  <section className="card screen-panel"><h2>Account permissions</h2><p className="vs"><b>Viewer:</b> read and export leads. <b>Operator:</b> also start scans and review leads. <b>Administrator:</b> also manage access and resource limits. Existing accounts default to viewer.</p>
+  <section id="team-access" className="card screen-panel admin-section"><div className="section-title"><div><h2>Account permissions</h2><p>Manage access to the private research workspace.</p></div><span className="plain-label">ROLE-BASED ACCESS</span></div><p className="vs"><b>Viewer:</b> read and export leads. <b>Operator:</b> also start scans and review leads. <b>Administrator:</b> also manage access and resource limits. Existing accounts default to viewer. Administrator access is managed in deployment configuration.</p>
    {!data?<p>{busy?"Loading accounts…":"Accounts unavailable. Refresh to retry."}</p>:<>
     <form className="bar" onSubmit={e=>{e.preventDefault();change(email,"add");}} style={{display:"flex",gap:8,flexWrap:"wrap",marginBottom:16}}>
      <label htmlFor="admin-email">Invite by email</label><input id="admin-email" className="inp" type="email" maxLength={254} required value={email} onChange={e=>setEmail(e.target.value)} placeholder="colleague@example.com"/>
@@ -43,7 +43,7 @@ export default function AdminConsole(){
    </>}
   </section>
   <ResourceControls/>
-  <section className="card screen-panel"><h2>Recent administration activity</h2><p className="vs">Latest 50 account and resource changes. Refresh on demand; no background polling.</p>
+  <section id="admin-activity" className="card screen-panel admin-section"><h2>Recent administration activity</h2><p className="vs">Latest 50 account and resource changes. Refresh on demand; no background polling.</p>
    {audit===null?<p role="status">Audit is temporarily unavailable.</p>:!audit.length?<p className="vs">No administration changes recorded.</p>:<div className="screen-table-scroll"><table className="screen-table"><thead><tr><th>Time</th><th>Administrator</th><th>Change</th></tr></thead><tbody>{audit.map((a,i)=><tr key={a.at+":"+i}><td>{new Date(a.at).toLocaleString()}</td><td>{a.user}</td><td>{a.action} · {a.area} · {a.target}<br/>{a.detail}</td></tr>)}</tbody></table></div>}
   </section>
  </section>;
@@ -61,7 +61,7 @@ function ResourceControls(){
   catch(e){setError(e.message);}finally{setBusy(false);}
  }
  const format=value=>Number.isFinite(Number(value))?Number(value).toLocaleString():"Unavailable";
- return <section className="card screen-panel"><h2>Resource protection</h2><p className="vs">Free tiers have finite capacity. Processing pauses at configured limits. Caps cannot exceed the free-mode safety ceilings. Other applications sharing an account can still consume its quota.</p>
+ return <section id="resource-protection" className="card screen-panel admin-section"><div className="section-title"><div><h2>Resource protection</h2><p>Monitor usage against hard ceilings.</p></div><span className="plain-label">FREE TIER</span></div><p className="vs">Free tiers have finite capacity. Processing pauses at configured limits. Caps cannot exceed the free-mode safety ceilings. Other applications sharing an account can still consume its quota.</p>
   <button className="btn" onClick={load} disabled={busy}>Refresh usage</button>
   {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
   {data&&draft&&<>
