@@ -24,7 +24,7 @@ function Capacity({resource}){
  const meters=[["Daily attempts",resource.usage?.dailyAttempts,resource.policy?.dailyAttempts],["Monthly attempts",resource.usage?.monthlyAttempts,resource.policy?.monthlyAttempts]];
  return <section className="capacity-panel" aria-label="Processing capacity">
   <div className="section-title"><h2>Processing capacity</h2><span className={"live-label "+(resource.canScan?"good":"warning")}><i/>{resource.canScan?"Available":"Paused"}</span></div>
-  <div className="capacity-primary"><strong>{n(Math.max(0,(meters[0][2]||0)-(meters[0][1]||0)))}</strong><span>attempts remaining today</span></div>
+  <div className="capacity-primary"><strong className="metric-value">{n(Math.max(0,(meters[0][2]||0)-(meters[0][1]||0)))}</strong><span>attempts remaining today</span></div>
   {meters.map(([label,used,limit])=><div className="capacity-meter" key={label}><div><span>{label}</span><b>{n(used)} <small>/ {n(limit)}</small></b></div><progress aria-label={label+" usage"} max={limit||1} value={used||0}/></div>)}
   <div className="capacity-note"><ResearchIcon name="info" size={15}/><span>{resource.canScan?"Shared free-resource budget. Resets at midnight UTC.":"Queued sites are retained until resource limits permit processing."}</span></div>
  </section>
@@ -39,26 +39,26 @@ export default function JobOverview({jobs,meta,resource,loading,message,canScan,
  const pages=Math.max(1,Math.ceil(meta.total/meta.pageSize));
  return <div className="screen-app operations">
   <header className="workbench-heading">
-   <div><div className="eyebrow"><span>01</span> RESEARCH WORKSPACE</div><h1>Screening jobs</h1><p>Qualify event organisers, validate sources and build your lead pipeline.</p></div>
+   <div><div className="eyebrow">Research workspace</div><h1>Screening jobs</h1><p>Qualify event organisers, validate sources and build your lead pipeline.</p></div>
    <div className="heading-actions"><button className="btn util-button" onClick={onRefresh}><ResearchIcon name="refresh"/>Refresh</button>{canScan&&<button className="btn pri" onClick={onCreate}><ResearchIcon name="plus"/>New job</button>}</div>
   </header>
   {message&&<p className="focus-notice" role="status">{message}</p>}
   <div className="overview-composition">
    <section className="outcomes-panel" aria-label="Screening outcomes for current job page">
-    <div className="section-title"><div><h2>Screening outcomes</h2><p>Current job page · matched classifications</p></div><span className="plain-label">{loading?"Loading":n(meta.total)+" total jobs"}</span></div>
-    <div className="outcome-metric"><strong>{loading?"—":n(total)}</strong><span>websites processed</span><span className="metric-separator"/><span className="active-jobs"><i className={active?"active":"idle"}/>{loading?"—":n(active)} active jobs on page</span></div>
-    <div className="outcome-bar" aria-hidden="true">{total>0?outcome.map(o=>o.count>0&&<span key={o.key} className={"tone-"+o.tone} style={{width:(o.count/total*100)+"%"}}/>):<span className="tone-empty" style={{width:"100%"}}/>}</div>
+    <div className="section-title"><div><h2>Screening outcomes</h2><p>Current job page · matched classifications</p></div><span className="plain-label">{loading?"Loading":n(meta.total)+(meta.total===1?" job":" jobs")}</span></div>
+    <div className="outcome-metric"><strong className="metric-value">{loading?"—":n(total)}</strong><span>websites processed</span><span className="metric-separator"/><span className="active-jobs"><i className={active?"active":"idle"}/>{loading?"—":n(active)} active jobs on page</span></div>
+    <div className={"outcome-bar"+(loading?" is-loading":"")} aria-hidden="true">{total>0?outcome.map(o=>o.count>0&&<span key={o.key} className={"tone-"+o.tone} style={{width:(o.count/total*100)+"%"}}/>):<span className="tone-empty" style={{width:"100%"}}/>}</div>
     <div className="outcome-legend">{outcome.map(o=><div className="legend-item" key={o.key}><span className={"legend-dot tone-"+o.tone}/><div><span>{o.title}</span><strong>{loading?"—":n(o.count)}</strong><small>{total?Math.round(o.count/total*100)+"% of processed":"No results"}</small></div></div>)}</div>
     <div className="outcome-foot"><div><span className="signal-mark"/><b>{loading?"—":n(keyword)}</b> Keyword-qualified only</div><div><ResearchIcon name="directory" size={16}/><b>{loading?"—":n(events)}</b> Upcoming events</div><button className="text-action" onClick={onCatalog}>Open directory <ResearchIcon name="arrow" size={16}/></button></div>
    </section>
    <Capacity resource={resource}/>
   </div>
   <section className="queue-panel">
-   <div className="queue-heading"><div><div className="eyebrow"><span>02</span> BATCH OPERATIONS</div><h2>Job queue <span className="count-label">{n(meta.total)}</span></h2><p>Open a job to review its results, status and evidence.</p></div><span className="plain-label">Page {meta.page+1} of {pages}</span></div>
+   <div className="queue-heading"><div><h2>Job queue <span className="count-label">{n(meta.total)}</span></h2><p>Open a job to review its results, status and evidence.</p></div><span className="plain-label">Page {meta.page+1} of {pages}</span></div>
    <div className="queue-filters"><label className="queue-search"><ResearchIcon name="search"/><input aria-label="Search jobs on this page" placeholder="Search jobs on this page" value={search} onChange={e=>setSearch(e.target.value)}/></label><select aria-label="Filter jobs on this page" value={status} onChange={e=>setStatus(e.target.value)}>{STATES.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>{(search||status!=="all")&&<button className="text-action" onClick={()=>{setSearch("");setStatus("all");}}>Clear filters</button>}<span className="queue-filter-count">{n(shown.length)} shown</span></div>
    <div className="queue-table">
     <div className="queue-table-head" aria-hidden="true"><span>Job name / depth</span><span>Created</span><span>Progress</span><span>Confirmed</span><span>Status</span><span/></div>
-    {loading?<div className="queue-empty" role="status">Loading screening jobs…</div>:shown.length?shown.map(j=><button className="queue-row" data-job-id={j.id} key={j.id} onClick={()=>onSelect(j.id)}>
+    {loading?<div className="queue-skeleton" role="status"><span className="visually-hidden">Loading screening jobs</span>{[0,1,2].map(i=><div className="skeleton-row" aria-hidden="true" key={i}><span className="skeleton-icon"/><span className="skeleton-title"/><span className="skeleton-track"/><span className="skeleton-status"/></div>)}</div>:shown.length?shown.map(j=><button className="queue-row" data-job-id={j.id} key={j.id} onClick={()=>onSelect(j.id)}>
      <span className="queue-name"><span className="queue-icon"><ResearchIcon name="batch"/></span><span><b>{j.name}</b><small>Depth {j.depth} · {n(j.total)} websites</small></span></span>
      <span className="queue-created">{date(j.at)}</span><span className="queue-progress"><span><b>{n(j.total-(j.counts?.waiting||0))}</b> / {n(j.total)}</span><progress aria-label="Job progress" max={j.total||1} value={j.total-(j.counts?.waiting||0)}/></span>
      <span className="queue-confirmed"><b>{n(j.counts?.organizer)}</b><small>organisers</small></span><JobStatus state={j.state}/><span className="queue-arrow"><ResearchIcon name="arrow"/></span>

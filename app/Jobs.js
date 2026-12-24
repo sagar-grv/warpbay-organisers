@@ -44,7 +44,7 @@ function Input({onCreate,onCancel,aiAvailable,initial,resource}){
   const [depth,setDepth]=useState(initial?.depth||2);
   const [mode,setMode]=useState(initial?.mode||"hybrid"),[conditions,setConditions]=useState(initial?.conditions||"");
   const [fields,setFields]=useState(initial?.fields?.length?initial.fields:CORE_FIELDS);
-  const [msg,setMsg]=useState(""),[busy,setBusy]=useState(false);
+  const [msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[dragging,setDragging]=useState(false);
   const sheetsInfo=useMemo(()=>dataWorksheets(sheets),[sheets]);
   const rows=useMemo(()=>sheet===ALL_SHEETS?EMPTY:worksheetInfo(sheets[sheet]||EMPTY).rows,[sheet,sheets]);
   const raw=useMemo(()=>sheet===ALL_SHEETS?sheetsInfo.flatMap(info=>info.values):rows.length?websiteValues({rows,column,header}):pasted.split(/[\r\n,;\s]+/).filter(Boolean),[sheet,sheetsInfo,rows,header,column,pasted]);
@@ -81,13 +81,13 @@ function Input({onCreate,onCancel,aiAvailable,initial,resource}){
   }
 
   return <div className="focus-input">
-    <header className="workbench-heading"><div><div className="eyebrow"><span>01</span> CREATE BATCH</div><h1>New screening job</h1><p>Import your website list, choose the scan depth and verify the results.</p></div><button className="btn" onClick={onCancel}>Back to jobs</button></header>
+    <header className="workbench-heading"><div><div className="eyebrow">Create batch</div><h1>New screening job</h1><p>Import your website list, choose the scan depth and verify the results.</p></div><button className="btn" onClick={onCancel}>Back to jobs</button></header>
     {resource&&!resource.canScan&&<div className="focus-notice">Your websites can be queued, but processing waits for a free-budget reset or administrator resume.</div>}
     {initial&&<div className="focus-notice">This is a separate retry job. The original screening results will remain available.</div>}
     <div className="screen-grid">
       <section className="card screen-panel">
         <div className="workflow-step"><span>01</span> INPUT</div><h2>Website list</h2><p className="vs">Upload a CSV or Excel list, or paste website addresses.</p>
-        <div className="focus-upload" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();pick(e.dataTransfer.files?.[0]);}}><input className="focus-file-input" id="screen-file" type="file" accept=".csv,.xlsx,.xls" onChange={e=>pick(e.target.files[0])}/><label className="btn focus-file" htmlFor="screen-file"><span className="upload-glyph"><ResearchIcon name="upload" size={25}/></span><strong>Choose a CSV or Excel file</strong><small>or drop a file here · up to 15 MB</small></label></div>
+        <div className={"focus-upload"+(dragging?" is-dragging":"")} onDragOver={e=>{e.preventDefault();setDragging(true);}} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDragging(false);}} onDrop={e=>{e.preventDefault();setDragging(false);pick(e.dataTransfer.files?.[0]);}}><input className="focus-file-input" id="screen-file" type="file" accept=".csv,.xlsx,.xls" onChange={e=>pick(e.target.files[0])}/><label className="btn focus-file" htmlFor="screen-file"><span className="upload-glyph"><ResearchIcon name="upload" size={25}/></span><strong>{dragging?"Drop your file to import":"Choose a CSV or Excel file"}</strong><small>or drop a file here · up to 15 MB</small></label></div>
         {Object.keys(sheets).length>0?<div className="screen-form">
           <label>Worksheet<select value={sheet} onChange={e=>choose(sheets,e.target.value)}>{sheetsInfo.length>1&&<option value={ALL_SHEETS}>All data worksheets ({sheetsInfo.length})</option>}{Object.keys(sheets).map(n=><option key={n}>{n}</option>)}</select></label>
           {sheet===ALL_SHEETS?<p className="vs">{sheetsInfo.map(info=>`${info.name.trim()} — ${number(info.valid)} websites`).join(" · ")}</p>:<><label>Website column<select value={column} onChange={e=>setColumn(+e.target.value)}>{Array.from({length:Math.max(...rows.slice(0,10).map(r=>r.length),1)},(_,i)=><option key={i} value={i}>{header?String(rows[0]?.[i]||"Column "+(i+1)):"Column "+(i+1)}</option>)}</select></label>
