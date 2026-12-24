@@ -32,3 +32,9 @@ The default is a two-level crawl, with advanced settings collapsed. The results 
 
 The workflow still requires improvements in website accessibility, recall and contact/event extraction before broad production rollout. See PREVIEW_DEPLOYMENT.md for configuration and deployment instructions.
 
+
+## Qualification and accuracy policy
+
+The Verified leads workspace contains two explicitly distinct categories: **confirmed organisers** based on first-party ownership evidence, and **keyword-qualified leads** based on the requested phrases (Upcoming Events, Events, Get Your Pass, Register Now, Visit Website, Book Your Pass, Event Calendar, Book Your Spot). The latter can also be explicit non-organisers; always inspect the displayed ownership verdict and source before outreach. Only confirmed organisers have sales stages. Export all qualified leads or confirmed organisers separately.
+
+The optional offline word model uses private local weights in ignored `data/models/warpbay-word-lr-v1.json` (or `SCREEN_ML_MODEL_FILE`) to prioritise unresolved websites with an additional ownership witness. Its score is a triage aid, not an ownership probability. The model is trained on historical labels, and hosted workers without private weights continue deterministic scanning. Historical-label evaluation must not substitute for independently reviewed organiser labels.

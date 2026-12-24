@@ -39,7 +39,7 @@ export async function GET(req) {
     if(sp.has("evidence"))return Response.json({pages:jr.legacy?[]:await db.evidence(id,sp.get("evidence"))});
     const kind=sp.get("export");
     if(kind) {
-      if(!["organizers","unverified","failed","all","event_leads"].includes(kind))return fail("Unknown download");
+      if(!["organizers","unverified","failed","all","event_leads","qualified_leads","keyword_leads"].includes(kind))return fail("Unknown download");
       const {head,rows}=downloadTable(jr,kind);
       const base=jr.job.name.replace(/[^\w-]+/g,"_")+"-"+kind;
       if(sp.get("format")==="xlsx") {
