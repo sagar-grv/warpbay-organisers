@@ -2,6 +2,7 @@ import {queue} from "../lib/screen-storage.js";
 import {jobScan} from "../lib/jobscan.js";
 import {closeScreenBrowser} from "../lib/screen-crawl.js";
 import {workerIdleExpired} from "../lib/worker-idle.js";
+import {freeMode,productResourceStatus} from "../lib/resource-guard.js";
 import {randomUUID} from "node:crypto";
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -22,7 +23,7 @@ const job=process.env.JOB_ID||null;
 const once=process.argv.includes("--once");
 const deadline=process.env.RUN_MINUTES?Date.now()+Number(process.env.RUN_MINUTES)*60000:Infinity;
 const idleExitSeconds=process.env.IDLE_EXIT_SECONDS;
-let idleSince=Date.now();
+let idleSince=Date.now(),lastBudgetCheck=0;
 let heartbeatBusy=false;
 const heartbeat=setInterval(async()=>{
   if(heartbeatBusy||stopping)return;
@@ -42,7 +43,8 @@ heartbeat.unref();
 async function processTask(task){
   let result;
   try{
-    result=await jobScan(task.url,{depth:task.depth,conditions:task.conditions,fields:task.fields,mode:process.env.SCREEN_MANUAL_AI==="1"&&task.mode==="hybrid"&&!task.conditions?"rules":task.mode});
+    result=await jobScan(task.url,{depth:task.depth,conditions:freeMode()?"":task.conditions,fields:task.fields,mode:freeMode()||process.env.SCREEN_MANUAL_AI==="1"&&task.mode==="hybrid"&&!task.conditions?"rules":task.mode});
+    if(freeMode()&&!result.failed&&(task.mode==="ai"||task.conditions)){result={...result,organizer:null,confidence:0,reason:"External AI/custom condition review is paused in free-only mode. Inspect the source-backed rule result."};}
     if(result.ai?.failed&&process.env.SCREEN_MANUAL_AI==="1"&&!task.conditions)result={...result,organizer:null,confidence:0,reason:"AI could not confirm the evidence. Review the saved sources or retry later."};
     else if(result.ai?.failed&&(task.mode==="ai"||task.conditions))result={...result,failed:true,error:result.reason,errorCategory:"ai"};
   }catch(e){
@@ -64,6 +66,7 @@ function startTask(task){
 try{
   console.log("WarpBay screening worker, concurrency",concurrency,job?"one job":"all jobs");
   while(!stopping&&Date.now()<deadline){
+    if(freeMode()&&!running.size&&Date.now()-lastBudgetCheck>=15000){try{lastBudgetCheck=Date.now();const budget=await productResourceStatus(db);if(!budget.canScan){console.log("Free resource guard paused new claims");break;}}catch{console.log("Free resource guard unavailable; stopping safely");break;}}
     if(running.size>=concurrency){await Promise.race(running);continue;}
     let tasks;
     try{

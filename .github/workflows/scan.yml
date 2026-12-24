@@ -1,7 +1,7 @@
 name: scan
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17 */2 * * *"
   workflow_dispatch:
     inputs:
       job:
@@ -38,8 +38,7 @@ jobs:
         env:
           STORAGE: supabase
           SCREEN_DATABASE_URL: ${{ secrets.WARP_SCREEN_DATABASE_URL || secrets.WARP_PREVIEW_DATABASE_URL }}
-          NVIDIA_API_KEY: ${{ secrets.WARP_NVIDIA_API_KEY }}
-          NVIDIA_MODELS: nvidia/nemotron-3.5-lightning-30b-a3b
+          SCREEN_FREE_MODE: "1"
           SCREEN_MANUAL_AI: "1"
           SCREEN_AI_SEMANTIC: "1"
           CRAWLEE_LOG_LEVEL: "OFF"

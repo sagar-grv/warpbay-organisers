@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+const dir=mkdtempSync(join(tmpdir(),"wb-admin-"));
+process.env.TABS_FILE=join(dir,"tabs.json");
+process.env.STORAGE="file";
+delete process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
+delete process.env.SHEET_ID;
+process.env.VERCEL_ENV="development";
+process.env.ADMIN_EMAILS="admin@example.test";
+process.env.EMERGENCY_ADMIN_EMAIL="";
+process.env.APP_PASSWORD="local-test-only";
+process.env.CRON_SECRET="local-test-only-secret";
+const {signGoogle}=await import("../lib/session.js");
+const {requirePermission}=await import("../lib/permissions.js");
+const route=await import("../app/api/users/route.js");
+async function req(email,body){
+ const headers={};
+ if(email)headers.cookie="wb_session="+await signGoogle(email);
+ if(body)headers["content-type"]="application/json";
+ return new Request("http://localhost/api/users",{method:body?"POST":"GET",headers,body:body?JSON.stringify(body):undefined});
+}
+test("admin routes enforce identity, least privilege, and role lifecycle",async()=>{
+ assert.equal((await route.GET(await req(null))).status,401);
+ assert.equal((await route.GET(await req("outsider@example.test"))).status,403);
+ const admin=body=>req("admin@example.test",body);
+ assert.equal((await route.POST(await admin({email:"viewer@example.test",action:"add"}))).status,200);
+ assert.equal((await requirePermission(await req("viewer@example.test"),"read")).user.role,"viewer");
+ assert.equal((await requirePermission(await req("viewer@example.test"),"scan")).error.status,403);
+ assert.equal((await route.POST(await req("viewer@example.test",{email:"attacker@example.test",action:"add"}))).status,403);
+ assert.equal((await route.POST(await admin({email:"viewer@example.test",action:"role",role:"admin"}))).status,400);
+ assert.equal((await route.POST(await admin({email:"viewer@example.test",action:"role",role:"operator"}))).status,200);
+ assert.equal((await requirePermission(await req("viewer@example.test"),"scan")).user.role,"operator");
+ assert.equal((await route.POST(await admin({email:"admin@example.test",action:"remove"}))).status,400);
+ assert.equal((await route.POST(await admin({email:"viewer@example.test",action:"remove"}))).status,200);
+ assert.equal((await requirePermission(await req("viewer@example.test"),"read")).error.status,403);
+ assert.equal((await route.POST(await admin({email:"viewer@example.test",action:"role",role:"operator"}))).status,404);
+ const data=await (await route.GET(await admin())).json();
+ assert.deepEqual(data.users,[]);
+ assert.deepEqual(data.admins,["admin@example.test"]);
+});
+test.after(()=>rmSync(dir,{recursive:true,force:true}));
