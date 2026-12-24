@@ -16,7 +16,7 @@ const FILTERS=RESULT_FILTERS;
 
 async function api(path,options={}){
   const res=await fetch(path,options),data=await res.json();
-  if(!res.ok)throw new Error(data.error||"Request failed");
+  if(!res.ok){const error=new Error(data.error||"Request failed");error.status=res.status;throw error;}
   return data;
 }
 const post=body=>api("/api/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
@@ -36,8 +36,9 @@ function ReviewPriorityCell({row}){
 }
 function JobStatus({state}){const text={queued:"Waiting for worker",running:"Screening",paused:"Paused",complete:"Complete","complete with errors":"Complete with failures",cancelled:"Cancelled"}[state]||state;return <span className={"job-state job-state-"+String(state).replaceAll(" ","-")}>{text}</span>;}
 
-function Input({onCreate,onCancel,aiAvailable,initial}){
+function Input({onCreate,onCancel,aiAvailable,initial,resource}){
   const [name,setName]=useState(initial?.name||"");
+  const [reuseRecent,setReuseRecent]=useState(!initial);
   const [sheets,setSheets]=useState({}),[sheet,setSheet]=useState(""),[column,setColumn]=useState(0),[header,setHeader]=useState(true);
   const [pasted,setPasted]=useState(initial?.urls?.join("\n")||"");
   const [depth,setDepth]=useState(initial?.depth||2);
@@ -56,6 +57,7 @@ function Input({onCreate,onCancel,aiAvailable,initial}){
 
   async function pick(file){
     if(!file)return;
+    if(file.size>15*1024*1024){setMsg("Split files larger than 15 MB into smaller worksheets.");return;}
     try{
       let data;
       if(/\.xlsx?$/i.test(file.name)){
@@ -71,13 +73,15 @@ function Input({onCreate,onCancel,aiAvailable,initial}){
     setBusy(true);setMsg("");
     try{
       const activeMode=aiAvailable?mode:"rules";
-      const result=await post({name:name.trim(),urls:raw,depth,conditions:activeMode==="rules"?"":conditions,fields,mode:activeMode});
-      onCreate(result.jobId,result.dispatch&&!result.dispatch.queued?"Job saved. Connect or start the worker to process it.":"Job saved.");
+      const result=await post({name:name.trim(),urls:raw,depth,conditions:activeMode==="rules"?"":conditions,fields,mode:activeMode,reuseRecent});
+      if(!result.jobId){setMsg(result.message||"No new websites to scan.");return;}
+      onCreate(result.jobId,(result.reused?result.reused+" recently resolved domains reused from the Lead directory. ":"")+(result.dispatch?.runner==="budget-wait"?"Job saved. Screening will resume when the free resource budget allows.":result.dispatch&&!result.dispatch.queued?"Job saved. Connect or start the worker to process it.":"Job saved."));
     }catch(e){setMsg(e.message);}finally{setBusy(false);}
   }
 
   return <div className="focus-input">
     <div className="screen-toolbar focus-heading"><div><h1>New screening job</h1><p className="vs">Find genuine event organisers in a batch of websites.</p></div><button className="btn" onClick={onCancel}>Back to jobs</button></div>
+    {resource&&!resource.canScan&&<div className="focus-notice">Your websites can be queued, but processing waits for a free-budget reset or administrator resume.</div>}
     {initial&&<div className="focus-notice">This is a separate retry job. The original screening results will remain available.</div>}
     <div className="screen-grid">
       <section className="card screen-panel">
@@ -99,6 +103,7 @@ function Input({onCreate,onCancel,aiAvailable,initial}){
         <label>Job name<input value={name} onChange={e=>setName(e.target.value)} placeholder="Exhibition prospects"/></label>
         <h3>How thoroughly should we screen?</h3>
         {DEPTHS.map(([d,t,desc])=><label key={d} className={"screen-radio"+(d===depth?" is-selected":"")}><input type="radio" name="depth" checked={d===depth} onChange={()=>setDepth(d)}/><span><b>{t}{d===2&&<small className="focus-rec">Recommended</small>}</b><small>{desc}</small></span></label>)}
+        <label className="screen-radio"><input type="checkbox" checked={reuseRecent} onChange={e=>setReuseRecent(e.target.checked)}/><span><b>Reuse recent confirmed decisions</b><small>Skip resolved, conflict-free domains screened at this depth or deeper in the last 7 days. Existing evidence stays in the Lead directory. Uncheck for a fresh scan.</small></span></label>
         <details className="focus-advanced"><summary>Advanced settings</summary>
           {!aiAvailable&&<p className="vs">Rules run first. For uncertain sites, open Review → View to check evidence or request AI review when available.</p>}
           {aiAvailable&&<><label>Analysis mode<select value={mode} onChange={e=>setMode(e.target.value)}><option value="hybrid">Hybrid (recommended)</option><option value="rules">Rules only</option><option value="ai">AI-assisted every website</option></select></label>
@@ -113,7 +118,7 @@ function Input({onCreate,onCancel,aiAvailable,initial}){
   </div>;
 }
 
-function Evidence({id,row,onClose,onReview,job,onRescan,workerReview}){
+function Evidence({id,row,onClose,onReview,job,onRescan,workerReview,canScan,canReview}){
   const [depth,setDepth]=useState(Math.min(3,Number(job.depth||1)+1));
   async function rescan(useAI=false){
     setSaving(true);setError("");
@@ -173,7 +178,7 @@ function Evidence({id,row,onClose,onReview,job,onRescan,workerReview}){
       {Object.entries({upcoming:"Upcoming events with a future date",eventPages:"Pages with recognised events",details:"Event dates and venues",links:"Share of internal pages successfully read"}).map(([k,label])=><div key={k}><b>{row.r.scoreParts[k]}/25</b> · {label}</div>)}
       {!row.r.scoreParts.eventPages&&<p>No qualifying event pages found in this scan. The company may still organise events.</p>}
     </details>}
-    {row.status==="done"&&row.r?.organizer==null&&<section className="screen-form">
+    {canScan&&row.status==="done"&&row.r?.organizer==null&&<section className="screen-form">
       <h3>Re-evaluate this website</h3>
       <label>Scan depth (current: {job.depth})<select className="inp" value={depth} onChange={e=>setDepth(Number(e.target.value))}>{DEPTHS.map(([n,t])=><option key={n} value={n}>{n} · {t}</option>)}</select></label>
       <small>{DEPTHS[depth-1][2]}. Saves a separate job and keeps this result.</small>
@@ -185,21 +190,23 @@ function Evidence({id,row,onClose,onReview,job,onRescan,workerReview}){
     {row.r?.evidence?.role?.length?row.r.evidence.role.map((e,i)=><div className="focus-quote" key={i}><b>{e.role==="provider"?"Service provider":e.role==="organiser"?"Organiser":"Other evidence"}</b> · <a href={e.url} target="_blank" rel="noreferrer">{e.url}</a><p>{e.excerpt}</p></div>):<p className="vs">No conclusive role evidence was extracted.</p>}
     <h3>Crawled sources</h3>
     {loading?<p className="vs">Loading source evidence…</p>:pages.length?pages.map((p,i)=><details key={i}><summary>{p.external?"External · ":"Own · "}{p.url}</summary><small>{p.error?FAILURE_CATEGORIES[p.errorCategory]||"Request failed":p.text?.trim()?"Page read":"No readable text"}{p.httpStatus?" · HTTP "+p.httpStatus:""} · {p.fetchedAt}</small><p className="screen-excerpt">{p.error||p.text}</p></details>):<p className="vs">No stored source pages.</p>}
-    {row.status==="done"&&<div className="screen-form"><h3>Review classification</h3><label>Decision<select value={classification} onChange={e=>setClassification(e.target.value)}><option value="true">Verified organiser</option><option value="false">Not an organiser</option><option value="null">Needs review</option></select></label><label>Reason<textarea placeholder="Explain the evidence behind your decision" value={reason} onChange={e=>setReason(e.target.value)}/></label><div className="bar"><button className="btn" disabled={saving} onClick={()=>review("reclassify")}>Re-evaluate stored pages</button><button className="btn pri" disabled={saving||!reason.trim()} onClick={()=>review("review")}>Save review</button></div></div>}
+    {canReview&&row.status==="done"&&<div className="screen-form"><h3>Review classification</h3><label>Decision<select value={classification} onChange={e=>setClassification(e.target.value)}><option value="true">Verified organiser</option><option value="false">Not an organiser</option><option value="null">Needs review</option></select></label><label>Reason<textarea placeholder="Explain the evidence behind your decision" value={reason} onChange={e=>setReason(e.target.value)}/></label><div className="bar"><button className="btn" disabled={saving} onClick={()=>review("reclassify")}>Re-evaluate stored pages</button><button className="btn pri" disabled={saving||!reason.trim()} onClick={()=>review("review")}>Save review</button></div></div>}
     {error&&<p role="alert">{error}</p>}
   </aside></div>;
 }
 
 function ExportControl({id,view}){
-  const [kind,setKind]=useState(view==="sales"?"qualified_leads":view==="review"?"unverified":view==="events"?"event_leads":"all"),[format,setFormat]=useState("csv");
+  const [kind,setKind]=useState(view==="sales"?"qualified_leads":view==="review"?"unverified":view==="events"?"event_leads":"all"),[format,setFormat]=useState("csv"),[part,setPart]=useState(1);
   return <div className="focus-export">
     <label><span>Export</span><select aria-label="Export results" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">All results</option><option value="qualified_leads">Verified and keyword-qualified leads</option><option value="organizers">Confirmed organisers only</option><option value="keyword_leads">Keyword-qualified only</option><option value="unverified">Needs review</option><option value="failed">Failed websites</option><option value="event_leads">Discovered events (one event per row)</option></select></label>
     <label><span>Format</span><select value={format} onChange={e=>setFormat(e.target.value)}><option value="csv">CSV</option><option value="xlsx">Excel</option></select></label>
-    <a className="btn" href={"/api/jobs?"+new URLSearchParams({id,export:kind,format})}>Download</a>
+    <label>Part (500 sites)<input aria-label="Export part" type="number" min="1" max="1000" value={part} onChange={e=>setPart(Math.max(1,Number(e.target.value)||1))}/></label><a className="btn" href={"/api/jobs?"+new URLSearchParams({id,export:kind,format,part:String(part-1)})}>Download</a>
   </div>;
 }
 
-export default function Jobs(){
+export default function Jobs({permissions=[]}){
+  const canScan=permissions.includes("scan"),canReview=permissions.includes("review"),canExport=permissions.includes("export");
+  const [jobsPage,setJobsPage]=useState(0),[jobsMeta,setJobsMeta]=useState({page:0,total:0,pageSize:50}),[resource,setResource]=useState(null);
   const [workerReview,setWorkerReview]=useState(false);
   const [catalogEvidence,setCatalogEvidence]=useState(null),[catalogError,setCatalogError]=useState("");
   const [jobs,setJobs]=useState([]),[id,setId]=useState(""),[detail,setDetail]=useState(null),[view,setView]=useState("jobs"),[aiAvailable,setAiAvailable]=useState(false),[initial,setInitial]=useState(null),[loading,setLoading]=useState(true),[revision,setRevision]=useState(0),[loadedQuery,setLoadedQuery]=useState("");
@@ -209,32 +216,32 @@ export default function Jobs(){
   const queryKey=useMemo(()=>new URLSearchParams({id,view,resultPage:String(page),...Object.fromEntries(Object.entries(filters).map(([k,v])=>[k,String(v)]))}).toString(),[id,view,page,filters]);
   useEffect(()=>{
     if(id||view!=="jobs")return;
-    let active=true,fetching=false;
+    let active=true,fetching=false,blocked=false;
     const controller=new AbortController();
     async function load(){
-      if(fetching||document.hidden)return;
+      if(fetching||document.hidden||blocked)return;
       fetching=true;
       try{
-        const data=await api("/api/jobs",{signal:controller.signal});
-        if(active){setWorkerReview(Boolean(data.workerReview));setJobs(data.jobs||[]);setAiAvailable(Boolean(data.aiConfigured));setLoading(false);}
-      }catch(e){if(active&&e.name!=="AbortError"){setMsg(e.message);setLoading(false);}}finally{fetching=false;}
+        const data=await api("/api/jobs?"+new URLSearchParams({jobsPage:String(jobsPage)}),{signal:controller.signal});
+        if(active){setWorkerReview(Boolean(data.workerReview));setJobs(data.jobs||[]);setJobsMeta({page:data.page||0,total:data.total??data.jobs?.length??0,pageSize:data.pageSize||50});setResource(data.resource||null);setAiAvailable(Boolean(data.aiConfigured));setLoading(false);}
+      }catch(e){if(active&&e.name!=="AbortError"){setMsg(e.message);if(e.status===429||e.status===503)blocked=true;setLoading(false);}}finally{fetching=false;}
     }
-    load();const interval=setInterval(load,5000);
+    load();const interval=setInterval(load,60000);
     return()=>{active=false;controller.abort();clearInterval(interval);};
-  },[id,revision,view]);
+  },[id,revision,view,jobsPage]);
   useEffect(()=>{
     if(!id)return;
-    let active=true,fetching=false,complete=false,lastLoaded=0;
+    let active=true,fetching=false,complete=false,blocked=false;
     const controller=new AbortController();
     async function load(){
-      if(fetching||document.hidden||(complete&&Date.now()-lastLoaded<20000))return;
+      if(fetching||document.hidden||complete||blocked)return;
       fetching=true;
       try{
         const data=await api("/api/jobs?"+queryKey,{signal:controller.signal});
-        if(active){setDetail(data);setLoadedQuery(queryKey);complete=!data.counts?.waiting;lastLoaded=Date.now();}
-      }catch(e){if(active&&e.name!=="AbortError")setMsg(e.message);}finally{fetching=false;}
+        if(active){setDetail(data);setLoadedQuery(queryKey);complete=!data.counts?.waiting;blocked=Boolean(data.resource&&!data.resource.canScan);}
+      }catch(e){if(active&&e.name!=="AbortError"){setMsg(e.message);if(e.status===429||e.status===503)blocked=true;}}finally{fetching=false;}
     }
-    const delay=setTimeout(load,150);const interval=setInterval(load,4000);
+    const delay=setTimeout(load,350);const interval=setInterval(load,20000);
     return()=>{active=false;clearTimeout(delay);controller.abort();clearInterval(interval);};
   },[id,queryKey,revision]);
 
@@ -265,15 +272,17 @@ export default function Jobs(){
     }catch(e){setMsg(e.message);}finally{setBusy(false);}
   }
 
-  if(view==="catalog")return <>{catalogError&&<p role="alert">{catalogError}</p>}<LeadDirectory revision={revision} onBack={back} onOpenJob={select} onEvidence={openCatalogEvidence} onStage={updateCatalogStage}/>{catalogEvidence&&<Evidence key={catalogEvidence.job.id+catalogEvidence.row.url} id={catalogEvidence.job.id} row={catalogEvidence.row} job={catalogEvidence.job} workerReview={catalogEvidence.workerReview} onClose={closeCatalogEvidence} onReview={()=>{closeCatalogEvidence();refresh();}} onRescan={next=>{closeCatalogEvidence();select(next);refresh();}}/>}</>;
-  if(view==="new")return <Input key={initial?.name||"new"} initial={initial} aiAvailable={aiAvailable} onCancel={back} onCreate={(jobId,message)=>{select(jobId);setMsg(message);refresh();}}/>;
+  if(view==="catalog")return <>{catalogError&&<p role="alert">{catalogError}</p>}<LeadDirectory permissions={permissions} revision={revision} onBack={back} onOpenJob={select} onEvidence={openCatalogEvidence} onStage={updateCatalogStage}/>{catalogEvidence&&<Evidence key={catalogEvidence.job.id+catalogEvidence.row.url} id={catalogEvidence.job.id} row={catalogEvidence.row} job={catalogEvidence.job} workerReview={catalogEvidence.workerReview} canScan={canScan} canReview={canReview} onClose={closeCatalogEvidence} onReview={()=>{closeCatalogEvidence();refresh();}} onRescan={next=>{closeCatalogEvidence();select(next);refresh();}}/>}</>;
+  if(view==="new"&&canScan)return <Input resource={resource} key={initial?.name||"new"} initial={initial} aiAvailable={aiAvailable} onCancel={back} onCreate={(jobId,message)=>{select(jobId);setMsg(message);refresh();}}/>;
   if(view==="jobs")return <div className="screen-app">
-    <div className="screen-toolbar focus-heading"><div><h1>Screening jobs</h1><p className="vs">Upload websites, check organiser evidence, then export verified leads.</p></div><div className="bar"><button className="btn" onClick={()=>{setId("");changeView("catalog");}}>Lead directory</button><button className="btn pri" onClick={()=>create()}>New job</button></div></div>
+    <div className="screen-toolbar focus-heading"><div><h1>Screening jobs</h1><p className="vs">Upload websites, check organiser evidence, then export verified leads.</p></div><div className="bar"><button className="btn" onClick={()=>{setId("");changeView("catalog");}}>Lead directory</button><button className="btn" onClick={refresh}>Refresh</button>{canScan&&<button className="btn pri" onClick={()=>create()}>New job</button>}</div></div>
     {msg&&<p className="focus-notice" role="status">{msg}</p>}
-    <div className="screen-kpis focus-summary">{[["Website scans processed",processed],["Confirmed organisers",sum(jobs,"organizer")],["Keyword-qualified only",jobs.reduce((n,j)=>n+(j.metrics?.keywordOnly||0),0)],["Needs review",sum(jobs,"unverified")],["Upcoming events",jobs.reduce((n,j)=>n+(j.metrics?.upcoming||0),0)]].map(([name,value])=><div key={name} className="card screen-metric"><span>{name}</span><strong>{number(value)}</strong></div>)}</div>
+    {resource&&<p className="focus-notice" role="status"><b>Free-only mode:</b> rules-first screening; external AI paused.  {number(resource.usage?.dailyAttempts)} / {number(resource.policy?.dailyAttempts)} attempts today · {number(resource.usage?.monthlyAttempts)} / {number(resource.policy?.monthlyAttempts)} this UTC month. {resource.canScan?"":"New processing is paused until the budget resets or an administrator resumes it."}</p>}
+    <div className="screen-kpis focus-summary">{[["Page: website scans processed",processed],["Confirmed organisers",sum(jobs,"organizer")],["Keyword-qualified only",jobs.reduce((n,j)=>n+(j.metrics?.keywordOnly||0),0)],["Needs review",sum(jobs,"unverified")],["Upcoming events",jobs.reduce((n,j)=>n+(j.metrics?.upcoming||0),0)]].map(([name,value])=><div key={name} className="card screen-metric"><span>{name}</span><strong>{number(value)}</strong></div>)}</div>
     <section className="card screen-panel">
-      <div className="screen-toolbar"><h2>All jobs</h2><span className="vs">{number(jobs.length)} jobs</span></div>
-      {loading?<p className="vs">Loading screening jobs…</p>:jobs.length?jobs.map(j=><button className="screen-job focus-job" data-job-id={j.id} key={j.id} onClick={()=>select(j.id)}><span><b>{j.name}</b><small>Depth {j.depth} · {j.total} websites</small></span><span className="screen-progress"><progress aria-label="Job progress" max={j.total||1} value={j.total-(j.counts?.waiting||0)}/><small>{j.total-(j.counts?.waiting||0)} of {j.total} processed</small></span><span><b>{j.counts?.organizer||0}</b><small>Confirmed organisers</small></span><JobStatus state={j.state}/><span className="focus-arrow" aria-hidden="true">→</span></button>):<div className="focus-empty"><h3>No screening jobs yet</h3><p className="vs">Start with a website list to find relevant organisers.</p><button className="btn pri" onClick={()=>create()}>Create first job</button></div>}
+      <div className="screen-toolbar"><h2>All jobs</h2><span className="vs">{number(jobsMeta.total)} jobs overall · Showing page {jobsMeta.page+1}</span></div>
+      {loading?<p className="vs">Loading screening jobs…</p>:jobs.length?jobs.map(j=><button className="screen-job focus-job" data-job-id={j.id} key={j.id} onClick={()=>select(j.id)}><span><b>{j.name}</b><small>Depth {j.depth} · {j.total} websites</small></span><span className="screen-progress"><progress aria-label="Job progress" max={j.total||1} value={j.total-(j.counts?.waiting||0)}/><small>{j.total-(j.counts?.waiting||0)} of {j.total} processed</small></span><span><b>{j.counts?.organizer||0}</b><small>Confirmed organisers</small></span><JobStatus state={j.state}/><span className="focus-arrow" aria-hidden="true">→</span></button>):<div className="focus-empty"><h3>No screening jobs yet</h3><p className="vs">Start with a website list to find relevant organisers.</p>{canScan&&<button className="btn pri" onClick={()=>create()}>Create first job</button>}</div>}
+      {jobsMeta.total>jobsMeta.pageSize&&<div className="screen-toolbar focus-pagination"><button className="btn" disabled={jobsMeta.page===0} onClick={()=>setJobsPage(jobsMeta.page-1)}>Previous jobs</button><span>Page {jobsMeta.page+1} of {Math.ceil(jobsMeta.total/jobsMeta.pageSize)}</span><button className="btn" disabled={(jobsMeta.page+1)*jobsMeta.pageSize>=jobsMeta.total} onClick={()=>setJobsPage(jobsMeta.page+1)}>Next jobs</button></div>}
     </section>
   </div>;
 
@@ -281,27 +290,28 @@ export default function Jobs(){
   const allowed=filterCategories(view);
   return <div className="screen-app">
     <button className="btn focus-back" onClick={back}>← All jobs</button>
-    <div className="screen-toolbar focus-heading"><div><h1>{detail.job.name}</h1><div className="focus-job-meta"><JobStatus state={detail.state}/><span>{detail.job.total} websites · Depth {detail.job.depth}</span></div></div><div className="bar"><button className="btn" onClick={()=>{setId("");changeView("catalog");}}>Lead directory</button><button className="btn pri" onClick={()=>create()}>New job</button></div></div>
+    <div className="screen-toolbar focus-heading"><div><h1>{detail.job.name}</h1><div className="focus-job-meta"><JobStatus state={detail.state}/><span>{detail.job.total} websites · Depth {detail.job.depth}</span></div></div><div className="bar"><button className="btn" onClick={()=>{setId("");changeView("catalog");}}>Lead directory</button><button className="btn" onClick={refresh}>Refresh</button>{canScan&&<button className="btn pri" onClick={()=>create()}>New job</button>}</div></div>
     {msg&&<p className="focus-notice" role="status">{msg}</p>}
     <section className="card screen-panel focus-progress-panel">
-      {detail.state==="queued"&&<details><summary>Waiting for a worker to pick up websites</summary><p>No active task lease has been detected yet. {detail.worker?.externalWorker?"The separate worker must pick up the job. ":""}If it stays queued, use the hosted scan workflow with job ID <code>{id}</code>.</p>{detail.worker?.canDispatch?<button className="btn" disabled={busy} onClick={()=>action("start")}>Request hosted worker</button>:<a href="https://github.com/sagar-grv/warpbay-organisers/actions/workflows/scan.yml" target="_blank" rel="noreferrer">Open operator scan workflow</a>}</details>}
+      {detail.resource&&!detail.resource.canScan&&<p className="focus-notice">{detail.resource.blocked.join("; ")}. Queued websites remain saved.</p>}
+      {detail.state==="queued"&&detail.resource?.canScan!==false&&<details><summary>Waiting for a worker to pick up websites</summary><p>No active task lease has been detected yet. {detail.worker?.externalWorker?"The separate worker must pick up the job. ":""}If it stays queued, use the hosted scan workflow with job ID <code>{id}</code>.</p>{canScan&&(detail.worker?.canDispatch?<button className="btn" disabled={busy} onClick={()=>action("start")}>Request hosted worker</button>:<a href="https://github.com/sagar-grv/warpbay-organisers/actions/workflows/scan.yml" target="_blank" rel="noreferrer">Open operator scan workflow</a>)}</details>}
       <progress className="screen-wide" aria-label="Screening progress" max={detail.job.total||1} value={detail.job.total-detail.counts.waiting}/>
-      <div className="screen-toolbar"><span className="vs">{number(detail.job.total-detail.counts.waiting)} of {number(detail.job.total)} processed or cancelled · {number(detail.counts.waiting)} remaining</span>{!detail.legacy&&detail.counts.waiting>0&&<div className="bar">{detail.state==="paused"?<button className="btn" disabled={busy} onClick={()=>action("resume")}>Resume</button>:<button className="btn" disabled={busy} onClick={()=>action("pause")}>Pause</button>}<button className="btn" disabled={busy} onClick={()=>action("cancel")}>Cancel</button></div>}</div>
+      <div className="screen-toolbar"><span className="vs">{number(detail.job.total-detail.counts.waiting)} of {number(detail.job.total)} processed or cancelled · {number(detail.counts.waiting)} remaining</span>{canScan&&!detail.legacy&&detail.counts.waiting>0&&<div className="bar">{detail.state==="paused"?<button className="btn" disabled={busy} onClick={()=>action("resume")}>Resume</button>:<button className="btn" disabled={busy} onClick={()=>action("pause")}>Pause</button>}<button className="btn" disabled={busy} onClick={()=>action("cancel")}>Cancel</button></div>}</div>
       <div className="screen-kpis focus-summary">{[["Confirmed organisers",detail.counts.organizer],["Keyword-qualified only",detail.metrics?.keywordOnly||0],["Not organisers",detail.counts.notOrganizer],["Needs review",detail.counts.unverified],["Failed",detail.counts.failed]].map(([name,value])=><div key={name} className="screen-metric"><span>{name}</span><strong>{number(value)}</strong></div>)}</div>
       <details className="focus-advanced"><summary>Processing details</summary><div className="focus-detail-metrics"><span>Upcoming events <b>{number(detail.metrics?.upcoming)}</b></span><span>AI calls <b>{number(detail.metrics?.aiCalls)}</b></span><span>AI tokens <b>{number((detail.metrics?.inputTokens||0)+(detail.metrics?.outputTokens||0))}</b></span><span>Estimated AI cost <b>{detail.metrics?.costUsd==null?"—":"$"+detail.metrics.costUsd.toFixed(4)}</b></span></div></details>
     </section>
     <div className="focus-tabbar" aria-label="Job results views">{[["results","All results",detail.job.total],["review","Review",detail.counts.unverified+detail.counts.failed],["events","Event leads",detail.metrics?.discoveredSites||0],["sales","Verified leads",detail.metrics?.verifiedLeads??detail.counts.organizer]].map(([tab,title,count])=><button className={view===tab?"active":""} aria-label={title+" "+count} aria-pressed={view===tab} key={tab} onClick={()=>changeView(tab)}>{title} <small>{number(count)}</small></button>)}</div>
     <section className="card screen-panel focus-result-panel">
-      <div className="screen-toolbar"><div><h2>{view==="sales"?"Verified leads: confirmed or keyword-qualified":view==="review"?"Review queue":view==="events"?"Discovered event leads":"Job results"}</h2><span className="vs">{ready?number(totalMatching)+" matching websites":"Loading results…"}</span></div><ExportControl key={view} id={id} view={view}/></div>
+      <div className="screen-toolbar"><div><h2>{view==="sales"?"Verified leads: confirmed or keyword-qualified":view==="review"?"Review queue":view==="events"?"Discovered event leads":"Job results"}</h2><span className="vs">{ready?number(totalMatching)+" matching websites":"Loading results…"}</span></div>{canExport&&<ExportControl key={view} id={id} view={view}/>}</div>
       {view==="sales"&&<p className="focus-notice">Confirmed organisers are backed by ownership evidence. Keyword-qualified leads match the requested event phrases; review ownership before outreach.</p>}
       {view==="events"&&<p className="focus-notice">Event leads are separate from verified organiser sales leads. Check the event source and ownership before outreach. Export one row per discovered event.</p>}
-      {view==="review"&&<div className="focus-notice focus-review-actions"><span>Ranked by evidence-based review priority, not classification confidence. Open View to check sources. {workerReview?"Choose Rescan with AI review for an undecided site. ":""}Retry failed sites separately.</span><div className="bar">{detail.counts.unverified>0&&Number(detail.job.depth)<3&&<button className="btn" disabled={busy} onClick={()=>retry("NULL")}>Screen unverified at next depth</button>}{detail.counts.failed>0&&<button className="btn" disabled={busy} onClick={()=>retry("FAILED")}>{filters.failure?"Retry matching failures":"Retry failed websites"}</button>}</div></div>}
+      {view==="review"&&<div className="focus-notice focus-review-actions"><span>Ranked by evidence-based review priority, not classification confidence. Open View to check sources. {workerReview?"Choose Rescan with AI review for an undecided site. ":""}Retry failed sites separately.</span><div className="bar">{canScan&&detail.counts.unverified>0&&Number(detail.job.depth)<3&&<button className="btn" disabled={busy} onClick={()=>retry("NULL")}>Screen unverified at next depth</button>}{canScan&&detail.counts.failed>0&&<button className="btn" disabled={busy} onClick={()=>retry("FAILED")}>{filters.failure?"Retry matching failures":"Retry failed websites"}</button>}</div></div>}
       <div className="screen-filters focus-filters"><input aria-label="Search company or website" placeholder={view==="events"?"Search event, company or website":"Search company or website"} value={filters.search} onChange={e=>changeFilter("search",e.target.value)}/>{allowed.length>1&&<select aria-label="Classification" value={filters.category} onChange={e=>changeFilter("category",e.target.value)}>{allowed.map(c=><option key={c} value={c}>{STATUS[c]||c}</option>)}</select>}{view==="review"&&<select aria-label="Failure reason" value={filters.failure} onChange={e=>changeFilter("failure",e.target.value)}><option value="">All failure reasons</option>{Object.entries(FAILURE_CATEGORIES).map(([value,title])=><option key={value} value={value}>{title}</option>)}</select>}{view==="sales"&&filters.category!=="KEYWORD"&&<select aria-label="Sales stage filter" value={filters.stage} onChange={e=>changeFilter("stage",e.target.value)}><option value="">All sales stages</option>{STAGES.map(stage=><option key={stage}>{stage}</option>)}</select>}<label><input type="checkbox" checked={filters.contacts} onChange={e=>changeFilter("contacts",e.target.checked)}/> With contact</label><label><input type="checkbox" checked={filters.upcoming} onChange={e=>changeFilter("upcoming",e.target.checked)}/> Upcoming events</label><button className="btn" onClick={()=>{setFilters(FILTERS);setPage(0);}}>Reset</button></div>
       <details className="focus-advanced focus-filter-details"><summary>More filters</summary><div className="screen-filters"><input aria-label="Location" placeholder="Office or event location" value={filters.geo} onChange={e=>changeFilter("geo",e.target.value)}/><input aria-label="Event category" placeholder="Event category" value={filters.event} onChange={e=>changeFilter("event",e.target.value)}/><input type="number" min="0" max="100" aria-label="Minimum ICP score" placeholder="Min ICP score" value={filters.minScore} onChange={e=>changeFilter("minScore",e.target.value)}/><input type="number" min="0" max="100" aria-label="Minimum confidence" placeholder="Min confidence" value={filters.minConfidence} onChange={e=>changeFilter("minConfidence",e.target.value)}/></div></details>
-      <div className="screen-table-scroll"><table className="screen-table focus-results"><thead><tr>{["Company / website","Classification","Business contact",view==="events"?"Discovered event & location":"Upcoming event & location",view==="review"?"Review priority":"ICP",view==="sales"?"Stage and next action":"Reason","Evidence"].map(t=><th scope="col" key={t}>{t}</th>)}</tr></thead><tbody>{results.map(row=><tr key={row.url}><td><b>{row.r?.fields?.company||row.r?.fields?.organiser||row.url}</b><small><a href={row.url} target="_blank" rel="noreferrer">{row.url}</a></small></td><td><Status row={row}/></td><td>{row.r?.fields?.email||"—"}<small>{row.r?.fields?.phone}</small></td><td><ResultEventCell row={row} view={view}/></td><td>{view==="review"?<ReviewPriorityCell row={row}/>:<>{row.r?.score??"—"}<small>Confidence {row.r?.confidence??"—"}</small></>}</td><td>{view==="sales"&&label(row)==="TRUE"?<><select aria-label={"Sales stage for "+row.url} value={row.r?.stage||"New"} onChange={e=>stage(row,e.target.value)}>{STAGES.map(t=><option key={t}>{t}</option>)}</select><small>{row.r?.fields?.email||row.r?.fields?.phone?"Review business contact and prepare outreach":"Find an organiser contact before outreach"}</small><small>{row.r?.upcomingEvents?.length?"Explore registration and matchmaking fit":"Confirm upcoming event fit"}</small></>:view==="sales"&&keywordMatched(row)?<><b>Review ownership before outreach</b><small>{row.r.keywordQualification.matches.map(m=>m.keyword).join(", ")}</small></>:row.r?.reason||row.error||({running:"Scanning",retry:"Waiting to retry",cancelled:"Cancelled"}[row.status]||"Waiting for worker")}</td><td><button className="btn" onClick={()=>setEvidence(row)}>{workerReview&&row.status==="done"&&row.r?.organizer==null?"View · AI review":"View"}</button></td></tr>)}</tbody></table></div>
+      <div className="screen-table-scroll"><table className="screen-table focus-results"><thead><tr>{["Company / website","Classification","Business contact",view==="events"?"Discovered event & location":"Upcoming event & location",view==="review"?"Review priority":"ICP",view==="sales"?"Stage and next action":"Reason","Evidence"].map(t=><th scope="col" key={t}>{t}</th>)}</tr></thead><tbody>{results.map(row=><tr key={row.url}><td><b>{row.r?.fields?.company||row.r?.fields?.organiser||row.url}</b><small><a href={row.url} target="_blank" rel="noreferrer">{row.url}</a></small></td><td><Status row={row}/></td><td>{row.r?.fields?.email||"—"}<small>{row.r?.fields?.phone}</small></td><td><ResultEventCell row={row} view={view}/></td><td>{view==="review"?<ReviewPriorityCell row={row}/>:<>{row.r?.score??"—"}<small>Confidence {row.r?.confidence??"—"}</small></>}</td><td>{view==="sales"&&label(row)==="TRUE"?<><select aria-label={"Sales stage for "+row.url} disabled={!canReview} value={row.r?.stage||"New"} onChange={e=>stage(row,e.target.value)}>{STAGES.map(t=><option key={t}>{t}</option>)}</select><small>{row.r?.fields?.email||row.r?.fields?.phone?"Review business contact and prepare outreach":"Find an organiser contact before outreach"}</small><small>{row.r?.upcomingEvents?.length?"Explore registration and matchmaking fit":"Confirm upcoming event fit"}</small></>:view==="sales"&&keywordMatched(row)?<><b>Review ownership before outreach</b><small>{row.r.keywordQualification.matches.map(m=>m.keyword).join(", ")}</small></>:row.r?.reason||row.error||({running:"Scanning",retry:"Waiting to retry",cancelled:"Cancelled"}[row.status]||"Waiting for worker")}</td><td><button className="btn" onClick={()=>setEvidence(row)}>{workerReview&&row.status==="done"&&row.r?.organizer==null?"View · AI review":"View"}</button></td></tr>)}</tbody></table></div>
       {!ready&&<div className="focus-empty"><p role="status" className="vs">Loading matching results…</p></div>}{ready&&results.length===0&&<div className="focus-empty"><p className="vs">{view==="review"?"No unresolved or failed websites match.":view==="sales"?"Confirmed organisers and keyword-qualified websites appear here after screening.":view==="events"?"No source-backed event leads match this filter.":"No matching results."}</p></div>}
       {ready&&pageCount>1&&<div className="screen-toolbar focus-pagination"><button className="btn" disabled={!currentPage} onClick={()=>setPage(currentPage-1)}>Previous</button><span>Page {currentPage+1} of {pageCount}</span><button className="btn" disabled={currentPage+1>=pageCount} onClick={()=>setPage(currentPage+1)}>Next</button></div>}
     </section>
-    {evidence&&<Evidence key={id+evidence.url} id={id} row={evidence} workerReview={workerReview} job={detail.job} onRescan={next=>{select(next);setMsg("Single-site scan saved. Original results preserved.");refresh();}} onClose={closeEvidence} onReview={()=>{setEvidence(null);refresh();}}/>}
+    {evidence&&<Evidence key={id+evidence.url} id={id} row={evidence} workerReview={workerReview} canScan={canScan} canReview={canReview} job={detail.job} onRescan={next=>{select(next);setMsg("Single-site scan saved. Original results preserved.");refresh();}} onClose={closeEvidence} onReview={()=>{setEvidence(null);refresh();}}/>}
   </div>;
 }
