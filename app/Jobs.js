@@ -2,6 +2,7 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {parse} from "./Importer";
 import LeadDirectory from "./LeadDirectory";
+import JobOverview,{ResearchIcon} from "./JobOverview";
 import {worksheetInfo,websiteValues,dataWorksheets} from "../lib/screen-import";
 import {normalize,FIELDS,label,MAX_URLS,RESULT_PAGE_SIZE,RESULT_FILTERS,filterCategories,FAILURE_CATEGORIES,SALES_STAGES,getDiscoveredEvents,priorityScore,keywordMatched} from "../lib/screen-shared";
 
@@ -20,9 +21,8 @@ async function api(path,options={}){
   return data;
 }
 const post=body=>api("/api/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
-const sum=(jobs,key)=>jobs.reduce((n,j)=>n+(j.counts?.[key]||0),0);
 const number=n=>Number(n||0).toLocaleString();
-function Status({row}){const s=label(row);return <><span className={"screen-status status-"+s.toLowerCase()}>{STATUS[s]||s}</span>{keywordMatched(row)&&s!=="TRUE"&&<small className="screen-status status-null">Keyword-qualified</small>}{row.r?.mlReview?.qualified&&s!=="TRUE"&&<small className="screen-status status-null">ML-assisted review</small>}</>;}
+function Status({row}){const s=label(row);return <><span className={"screen-status status-"+s.toLowerCase()}>{STATUS[s]||s}</span>{keywordMatched(row)&&s!=="TRUE"&&<small className="screen-status status-keyword">Keyword-qualified</small>}{row.r?.mlReview?.qualified&&s!=="TRUE"&&<small className="screen-status status-null">ML-assisted review</small>}</>;}
 function ResultEventCell({row,view}){
   const list=view==='events'?getDiscoveredEvents(row.r):row.r?.upcomingEvents||[];
   if(!list.length)return row.r?.fields?.event||'—';
@@ -57,6 +57,7 @@ function Input({onCreate,onCancel,aiAvailable,initial,resource}){
 
   async function pick(file){
     if(!file)return;
+    if(!/\.(csv|xlsx?|xls)$/i.test(file.name)){setMsg("Choose a CSV or Excel file.");return;}
     if(file.size>15*1024*1024){setMsg("Split files larger than 15 MB into smaller worksheets.");return;}
     try{
       let data;
@@ -80,26 +81,26 @@ function Input({onCreate,onCancel,aiAvailable,initial,resource}){
   }
 
   return <div className="focus-input">
-    <div className="screen-toolbar focus-heading"><div><h1>New screening job</h1><p className="vs">Find genuine event organisers in a batch of websites.</p></div><button className="btn" onClick={onCancel}>Back to jobs</button></div>
+    <header className="workbench-heading"><div><div className="eyebrow"><span>01</span> CREATE BATCH</div><h1>New screening job</h1><p>Import your website list, choose the scan depth and verify the results.</p></div><button className="btn" onClick={onCancel}>Back to jobs</button></header>
     {resource&&!resource.canScan&&<div className="focus-notice">Your websites can be queued, but processing waits for a free-budget reset or administrator resume.</div>}
     {initial&&<div className="focus-notice">This is a separate retry job. The original screening results will remain available.</div>}
     <div className="screen-grid">
       <section className="card screen-panel">
-        <div className="workflow-step"><span>01</span> Import websites</div><h2>Website list</h2><p className="vs">Upload a CSV or Excel list, or paste website addresses.</p>
-        <div className="focus-upload"><input className="focus-file-input" id="screen-file" type="file" accept=".csv,.xlsx,.xls" onChange={e=>pick(e.target.files[0])}/><label className="btn focus-file" htmlFor="screen-file"><span className="upload-glyph" aria-hidden="true">↑</span><strong>Choose CSV or Excel file</strong><small>Up to 15 MB · CSV, XLSX, XLS</small></label></div>
+        <div className="workflow-step"><span>01</span> INPUT</div><h2>Website list</h2><p className="vs">Upload a CSV or Excel list, or paste website addresses.</p>
+        <div className="focus-upload" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();pick(e.dataTransfer.files?.[0]);}}><input className="focus-file-input" id="screen-file" type="file" accept=".csv,.xlsx,.xls" onChange={e=>pick(e.target.files[0])}/><label className="btn focus-file" htmlFor="screen-file"><span className="upload-glyph"><ResearchIcon name="upload" size={25}/></span><strong>Choose a CSV or Excel file</strong><small>or drop a file here · up to 15 MB</small></label></div>
         {Object.keys(sheets).length>0?<div className="screen-form">
           <label>Worksheet<select value={sheet} onChange={e=>choose(sheets,e.target.value)}>{sheetsInfo.length>1&&<option value={ALL_SHEETS}>All data worksheets ({sheetsInfo.length})</option>}{Object.keys(sheets).map(n=><option key={n}>{n}</option>)}</select></label>
           {sheet===ALL_SHEETS?<p className="vs">{sheetsInfo.map(info=>`${info.name.trim()} — ${number(info.valid)} websites`).join(" · ")}</p>:<><label>Website column<select value={column} onChange={e=>setColumn(+e.target.value)}>{Array.from({length:Math.max(...rows.slice(0,10).map(r=>r.length),1)},(_,i)=><option key={i} value={i}>{header?String(rows[0]?.[i]||"Column "+(i+1)):"Column "+(i+1)}</option>)}</select></label>
           <label><input type="checkbox" checked={header} onChange={e=>setHeader(e.target.checked)}/> First row contains headers</label></>}
           <button className="btn" onClick={()=>{setSheets({});setSheet("");}}>Clear file</button>
         </div>:<><label htmlFor="website-addresses" className="paste-label">Or paste website addresses</label><textarea id="website-addresses" aria-label="Website addresses" rows={8} value={pasted} onChange={e=>setPasted(e.target.value)} placeholder={"example.com\nhttps://another-company.com"}/></>}
-        <div className="screen-preview"><b>{number(preview.urls.length)} valid websites</b><span>{number(preview.dup)} duplicates · {number(preview.bad)} invalid</span></div>
+        <div className="screen-preview"><b>{number(preview.urls.length)} valid websites</b><span>{number(preview.dup)} {preview.dup===1?"duplicate":"duplicates"} · {number(preview.bad)} invalid</span></div>
         {preview.urls.slice(0,5).map(u=><div className="screen-url" key={u}>{u}</div>)}
         {preview.urls.length>5&&<small className="vs">And {number(preview.urls.length-5)} more</small>}
         {raw.length>MAX_URLS&&<p role="alert">A job can contain up to {number(MAX_URLS)} website addresses.</p>}
       </section>
       <section className="card screen-panel">
-        <div className="workflow-step"><span>02</span> Configure screening</div><h2>Screening settings</h2>
+        <div className="workflow-step"><span>02</span> CONFIGURATION</div><h2>Screening settings</h2>
         <label>Job name<input value={name} onChange={e=>setName(e.target.value)} placeholder="Exhibition prospects"/></label>
         <h3>How thoroughly should we screen?</h3>
         {DEPTHS.map(([d,t,desc])=><label key={d} className={"screen-radio"+(d===depth?" is-selected":"")}><input type="radio" name="depth" checked={d===depth} onChange={()=>setDepth(d)}/><span><b>{t}{d===2&&<small className="focus-rec">Recommended</small>}</b><small>{desc}</small></span></label>)}
@@ -257,7 +258,6 @@ export default function Jobs({permissions=[],initialView="jobs",onViewChange}){
   const results=ready?(detail?.rows||EMPTY):EMPTY;
   const totalMatching=ready?Number(detail?.totalMatching||0):0;
   const pageCount=Math.max(1,Math.ceil(totalMatching/PAGE_SIZE)),currentPage=ready?Number(detail?.page||0):page;
-  const processed=jobs.reduce((n,j)=>n+(j.counts?.organizer||0)+(j.counts?.notOrganizer||0)+(j.counts?.unverified||0)+(j.counts?.failed||0),0);
   async function action(a){
     if(a==="cancel"&&!confirm("Cancel remaining tasks? Completed results will stay available."))return;
     setBusy(true);try{const result=await post({action:a,id});refresh();setMsg(a==="start"?(result.dispatch?.skipped?"A scan is already running. Please wait.":"Hosted scan requested."):"Job updated.");}catch(e){setMsg(e.message);}finally{setBusy(false);}
@@ -274,17 +274,7 @@ export default function Jobs({permissions=[],initialView="jobs",onViewChange}){
 
   if(view==="catalog")return <>{catalogError&&<p role="alert">{catalogError}</p>}<LeadDirectory permissions={permissions} revision={revision} onBack={back} onOpenJob={select} onEvidence={openCatalogEvidence} onStage={updateCatalogStage}/>{catalogEvidence&&<Evidence key={catalogEvidence.job.id+catalogEvidence.row.url} id={catalogEvidence.job.id} row={catalogEvidence.row} job={catalogEvidence.job} workerReview={catalogEvidence.workerReview} canScan={canScan} canReview={canReview} onClose={closeCatalogEvidence} onReview={()=>{closeCatalogEvidence();refresh();}} onRescan={next=>{closeCatalogEvidence();select(next);refresh();}}/>}</>;
   if(view==="new"&&canScan)return <Input resource={resource} key={initial?.name||"new"} initial={initial} aiAvailable={aiAvailable} onCancel={back} onCreate={(jobId,message)=>{select(jobId);setMsg(message);refresh();}}/>;
-  if(view==="jobs")return <div className="screen-app">
-    <div className="screen-toolbar focus-heading"><div><h1>Screening jobs</h1><p className="vs">Upload websites, check organiser evidence, then export verified leads.</p></div><div className="bar"><button className="btn" onClick={refresh}>Refresh</button>{canScan&&<button className="btn pri" onClick={()=>create()}>New job</button>}</div></div>
-    {msg&&<p className="focus-notice" role="status">{msg}</p>}
-    {resource&&<div className="resource-banner" role="status"><div><span className="resource-tag">FREE MODE</span><b>Resource budget</b><small>Rules-first screening · external AI disabled</small></div><div className="resource-meter"><span>Daily attempts (UTC) <strong>{number(resource.usage?.dailyAttempts)} / {number(resource.policy?.dailyAttempts)}</strong></span><progress max={resource.policy?.dailyAttempts||1} value={resource.usage?.dailyAttempts||0} aria-label="Daily resource usage"/></div><div className="resource-meter"><span>Monthly attempts (UTC) <strong>{number(resource.usage?.monthlyAttempts)} / {number(resource.policy?.monthlyAttempts)}</strong></span><progress max={resource.policy?.monthlyAttempts||1} value={resource.usage?.monthlyAttempts||0} aria-label="Monthly resource usage"/></div>{!resource.canScan&&<p className="resource-warning">Processing paused until budget resets or an administrator resumes it.</p>}</div>}
-    <div className="screen-kpis focus-summary">{[["Websites processed (page)",processed],["Confirmed organisers (page)",sum(jobs,"organizer")],["Keyword-qualified (page)",jobs.reduce((n,j)=>n+(j.metrics?.keywordOnly||0),0)],["Needs review (page)",sum(jobs,"unverified")],["Upcoming events (page)",jobs.reduce((n,j)=>n+(j.metrics?.upcoming||0),0)]].map(([name,value])=><div key={name} className="card screen-metric"><span>{name}</span><strong>{loading?"—":number(value)}</strong></div>)}</div>
-    <section className="card screen-panel">
-      <div className="screen-toolbar"><h2>All jobs</h2><span className="vs">{number(jobsMeta.total)} {jobsMeta.total===1?"job":"jobs"} overall · Showing page {jobsMeta.page+1}</span></div>
-      {loading?<p className="vs">Loading screening jobs…</p>:jobs.length?jobs.map(j=><button className="screen-job focus-job" data-job-id={j.id} key={j.id} onClick={()=>select(j.id)}><span><b>{j.name}</b><small>Depth {j.depth} · {j.total} websites</small></span><span className="screen-progress"><progress aria-label="Job progress" max={j.total||1} value={j.total-(j.counts?.waiting||0)}/><small>{j.total-(j.counts?.waiting||0)} of {j.total} processed</small></span><span><b>{j.counts?.organizer||0}</b><small>Confirmed organisers</small></span><JobStatus state={j.state}/><span className="focus-arrow" aria-hidden="true">→</span></button>):<div className="focus-empty"><div className="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" strokeWidth="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 13h8M8 17h5"/></svg></div><h3>No screening jobs yet</h3><p className="vs">Start with a website list to find relevant organisers.</p>{canScan&&<button className="btn pri" onClick={()=>create()}>Create first job</button>}</div>}
-      {jobsMeta.total>jobsMeta.pageSize&&<div className="screen-toolbar focus-pagination"><button className="btn" disabled={jobsMeta.page===0} onClick={()=>setJobsPage(jobsMeta.page-1)}>Previous jobs</button><span>Page {jobsMeta.page+1} of {Math.ceil(jobsMeta.total/jobsMeta.pageSize)}</span><button className="btn" disabled={(jobsMeta.page+1)*jobsMeta.pageSize>=jobsMeta.total} onClick={()=>setJobsPage(jobsMeta.page+1)}>Next jobs</button></div>}
-    </section>
-  </div>;
+  if(view==="jobs")return <JobOverview jobs={jobs} meta={jobsMeta} resource={resource} loading={loading} message={msg} canScan={canScan} onCreate={()=>create()} onRefresh={refresh} onSelect={select} onCatalog={()=>{setId("");changeView("catalog");}} onPage={setJobsPage} JobStatus={JobStatus}/>;
 
   if(!detail)return <div className="screen-app"><button className="btn" onClick={back}>Back to jobs</button><p role="status">{msg||"Loading job results…"}</p></div>;
   const allowed=filterCategories(view);
