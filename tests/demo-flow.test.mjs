@@ -37,3 +37,44 @@ test("readable downloads, formula protection and event location search",()=>{
  assert.equal(row["Business email"],"'=unsafe");
  assert.match(row["Supporting evidence"],/Business services/);
 });
+import {screenCrawl} from "../lib/screen-crawl.js";
+import {classifyRole} from "../lib/decide.js";
+const phrases=["Upcoming Events","Events","Get Your Pass","Register Now","Visit Website","Book Your Pass","Event Calendar","Book Your Spot"];
+test("event buttons alone cannot verify a directory",()=>{
+ const page=pageEvidence({ok:true,url,html:"<title>Event directory</title><body>"+phrases.join(" ")+"</body>"});
+ assert.notEqual(classifyRole([page]).organizer,true);
+});
+test("each event link can lead to first-party evidence",async()=>{
+ await Promise.all(phrases.map(async(label,i)=>{
+   const origin="https://sample"+i+".test/";
+   const result=await screenCrawl(origin,{depth:2,render:false,fetchPage:async u=>({ok:true,url:u,html:u===origin?'<a href="/go">'+label+"</a>":"<h1>We organise exhibitions</h1>"})});
+   assert.ok(result.pages.some(p=>p.url===origin+"go"),label);
+ }));
+});
+test("a dated owned card keeps the official website instead of a registration path",()=>{
+ const p=pageEvidence({ok:true,url,html:'<h2>Our events</h2><article><h3>Industry Trade Show</h3><time datetime="2099-04-08">April</time><a href="/buy">Book Your Pass</a><a href="/show">Visit Website</a></article>'});
+ assert.equal(p.events.at(-1).website,url+"show");
+});
+test("labelled legal and contact fields do not confer event ownership",()=>{
+ const contact=pageEvidence({url:url+"contact-us",ok:true,html:"<p>Pune</p><p>Address: 20 Test Road, Pune 411001</p><p>+91-0000000000</p><p>Email: [email protected]</p>"});
+ const legal=pageEvidence({url:url+"terms-of-service",ok:true,html:"<p>Company Name: Example Labs Private Limited</p><p>Company Address: 20 Test Road, Pune 411001, India</p>"});
+ const {fields}=combineEvidence([contact,legal]);
+ assert.equal(fields.company,"Example Labs Private Limited");
+ assert.equal(fields.city,"Pune");assert.equal(fields.country,"India");
+ assert.equal(fields.phone,"+91-0000000000");assert.ok(!fields.email);
+ assert.notEqual(classifyRole([contact,legal]).organizer,true);
+});
+test("dated registration cards preserve event discovery without assigning ownership",async()=>{
+ const p=pageEvidence({url,ok:true,html:'<title>Event listing</title><article><h3>Technology Summit</h3><time datetime="2099-05-02">May</time><a href="/register">Register Now</a></article>'});
+ const result=await jobScan(url,{depth:1,render:false,mode:"rules",fetchPage:async()=>({url,ok:true,html:'<title>Event listing</title><article><h3>Technology Summit</h3><time datetime="2099-05-02">May</time><a href="/register">Register Now</a></article>'})});
+ assert.equal(p.events[0].owned,false);
+ assert.equal(result.discoveredEvents[0].ownershipVerified,false);
+ assert.notEqual(result.organizer,true);
+});
+
+test('unverified event discovery is exported separately from verified organiser ownership',()=>{
+ const result={job:{fields:['company']},rows:[{url,status:'done',r:{organizer:null,fields:{company:'Sample'},discoveredEvents:[{name:'Technology Summit',date:'2099-05-02',ownershipVerified:false,source:url}]}}]};
+ const table=downloadTable(result,'unverified');const column=table.head.indexOf('Discovered events (ownership status)');
+ assert.ok(column>=0);assert.match(table.rows[0][column],/Technology Summit.*Organiser ownership needs review/);
+ assert.equal(downloadTable(result,'organizers').rows.length,0);
+});

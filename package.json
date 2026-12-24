@@ -16,7 +16,9 @@
   },
   "dependencies": {
     "@apify/log": "^2.5.54",
+    "@crawlee/basic": "3.18.3",
     "@crawlee/cheerio": "^3.18.3",
+    "@crawlee/core": "3.18.3",
     "@sparticuz/chromium-min": "^158.0.0",
     "cheerio": "1.0.0",
     "googleapis": "^191.0.0",
@@ -38,4 +40,3 @@
     "node": "22.x"
   }
 }
-

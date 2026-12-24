@@ -343,3 +343,14 @@ test("legacy research crawler applies shared organiser evidence from crawled int
  assert.match(result.qual.why,/organiser|ownership/i);
 });
 
+
+test('semantic AI suggestions cannot automatically promote an unresolved organiser after a failed precision gate',async()=>{
+ const page={url:site,text:'Our annual events bring together sector leaders. The international trade fair runs each November.',facts:{company:{value:'Example Org'}}};
+ assert.equal(classifyRole([page]).organizer,null);
+ const previous=process.env.SCREEN_AI_SEMANTIC;process.env.SCREEN_AI_SEMANTIC='1';
+ try{
+ const answer={organizer:true,certainty:'high',role:'owner',owner_name:'Example Org',quote:'Our annual events bring together sector leaders.',event_quote:'The international trade fair runs each November.'};
+ const r=await decide({pages:[page],mode:'ai',aiFn:async()=>answer});
+ assert.equal(r.organizer,null);assert.equal(r.ai.reviewRequired,true);assert.equal(r.ai.suggestion,true);assert.ok(r.evidence.some(e=>e.kind==='ai_review_suggestion'&&e.role==='uncertain'));
+ }finally{if(previous===undefined)delete process.env.SCREEN_AI_SEMANTIC;else process.env.SCREEN_AI_SEMANTIC=previous;}
+});
