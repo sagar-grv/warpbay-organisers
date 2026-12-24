@@ -33,7 +33,7 @@ export default function Page() {
   },[theme]);
   const area=view==="admin"?"admin":view==="catalog"?"catalog":"jobs";
   const title=area==="admin"?"Administration":area==="catalog"?"Lead directory":"Screening jobs";
-  function navigate(next){setView(next);setNav(n=>({view:next,revision:n.revision+1}));}
+  function navigate(next){if(view===next)return;setView(next);setNav(n=>({view:next,revision:n.revision+1}));}
   async function signOut(){
     try{const response=await fetch("/api/auth/logout",{method:"POST"});if(!response.ok)throw Error("Sign-out failed. Please try again.");router.replace("/login");router.refresh();}
     catch(e){setIdentityError(e.message);}
