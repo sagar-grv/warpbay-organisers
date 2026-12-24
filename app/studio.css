@@ -194,3 +194,13 @@ body{font-size:15px;line-height:1.45;letter-spacing:0}
 }
 @media(prefers-reduced-motion:reduce){.studio-ring{animation:none!important}}
 
+/* Visual QA refinement: match the approved desktop composition and system-font rhythm. */
+:root{--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",Arial,system-ui,sans-serif}
+.operations .workbench-heading .eyebrow{margin-bottom:1px}
+.operations .capacity-panel{display:flex;flex-direction:column;justify-content:flex-start}
+.operations .capacity-primary{margin:16px 0 7px}
+.operations .capacity-meter{margin:10px 0 0}
+.operations .capacity-meter progress{display:block}
+.operations .capacity-note{margin-top:13px}
+@media(min-width:821px){.workspace-sidebar{gap:31px}.workspace-brand{gap:14px}}
+@media(min-width:821px) and (max-width:1150px){.workspace-sidebar{gap:24px}}
