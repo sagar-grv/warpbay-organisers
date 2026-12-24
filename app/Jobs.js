@@ -1,6 +1,7 @@
 "use client";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {parse} from "./Importer";
+import LeadDirectory from "./LeadDirectory";
 import {worksheetInfo,websiteValues,dataWorksheets} from "../lib/screen-import";
 import {normalize,FIELDS,label,MAX_URLS,RESULT_PAGE_SIZE,RESULT_FILTERS,filterCategories,FAILURE_CATEGORIES,SALES_STAGES,getDiscoveredEvents,priorityScore,keywordMatched} from "../lib/screen-shared";
 
@@ -200,6 +201,7 @@ function ExportControl({id,view}){
 
 export default function Jobs(){
   const [workerReview,setWorkerReview]=useState(false);
+  const [catalogEvidence,setCatalogEvidence]=useState(null),[catalogError,setCatalogError]=useState("");
   const [jobs,setJobs]=useState([]),[id,setId]=useState(""),[detail,setDetail]=useState(null),[view,setView]=useState("jobs"),[aiAvailable,setAiAvailable]=useState(false),[initial,setInitial]=useState(null),[loading,setLoading]=useState(true),[revision,setRevision]=useState(0),[loadedQuery,setLoadedQuery]=useState("");
   const [filters,setFilters]=useState(FILTERS),[page,setPage]=useState(0),[evidence,setEvidence]=useState(null),[msg,setMsg]=useState(""),[busy,setBusy]=useState(false);
   const refresh=useCallback(()=>setRevision(x=>x+1),[]);
@@ -240,7 +242,10 @@ export default function Jobs(){
   const changeView=tab=>{setView(tab);setFilters(FILTERS);setPage(0);setEvidence(null);};
   const select=jobId=>{setId(jobId);setDetail(null);changeView("results");};
   const create=(prefill=null)=>{setId("");setDetail(null);setInitial(prefill);changeView("new");setMsg("");};
-  const back=()=>{setId("");setDetail(null);changeView("jobs");setMsg("");};
+  const back=()=>{setId("");setDetail(null);changeView("jobs");setMsg("");setCatalogEvidence(null);};
+  const closeCatalogEvidence=useCallback(()=>setCatalogEvidence(null),[]);
+  async function updateCatalogStage(jobId,url,value){try{setCatalogError("");await post({action:"stage",id:jobId,url,stage:value});refresh();}catch(e){setCatalogError(e.message);}}
+  async function openCatalogEvidence(jobId,url){try{setCatalogError("");const data=await api("/api/jobs?"+new URLSearchParams({id:jobId,task:url}));setCatalogEvidence(data);}catch(e){setCatalogError(e.message);}}
   const ready=loadedQuery===queryKey;
   const results=ready?(detail?.rows||EMPTY):EMPTY;
   const totalMatching=ready?Number(detail?.totalMatching||0):0;
@@ -260,11 +265,12 @@ export default function Jobs(){
     }catch(e){setMsg(e.message);}finally{setBusy(false);}
   }
 
+  if(view==="catalog")return <>{catalogError&&<p role="alert">{catalogError}</p>}<LeadDirectory revision={revision} onBack={back} onOpenJob={select} onEvidence={openCatalogEvidence} onStage={updateCatalogStage}/>{catalogEvidence&&<Evidence key={catalogEvidence.job.id+catalogEvidence.row.url} id={catalogEvidence.job.id} row={catalogEvidence.row} job={catalogEvidence.job} workerReview={catalogEvidence.workerReview} onClose={closeCatalogEvidence} onReview={()=>{closeCatalogEvidence();refresh();}} onRescan={next=>{closeCatalogEvidence();select(next);refresh();}}/>}</>;
   if(view==="new")return <Input key={initial?.name||"new"} initial={initial} aiAvailable={aiAvailable} onCancel={back} onCreate={(jobId,message)=>{select(jobId);setMsg(message);refresh();}}/>;
   if(view==="jobs")return <div className="screen-app">
-    <div className="screen-toolbar focus-heading"><div><h1>Screening jobs</h1><p className="vs">Upload websites, check organiser evidence, then export verified leads.</p></div><button className="btn pri" onClick={()=>create()}>New job</button></div>
+    <div className="screen-toolbar focus-heading"><div><h1>Screening jobs</h1><p className="vs">Upload websites, check organiser evidence, then export verified leads.</p></div><div className="bar"><button className="btn" onClick={()=>{setId("");changeView("catalog");}}>Lead directory</button><button className="btn pri" onClick={()=>create()}>New job</button></div></div>
     {msg&&<p className="focus-notice" role="status">{msg}</p>}
-    <div className="screen-kpis focus-summary">{[["Websites processed",processed],["Confirmed organisers",sum(jobs,"organizer")],["Keyword-qualified only",jobs.reduce((n,j)=>n+(j.metrics?.keywordOnly||0),0)],["Needs review",sum(jobs,"unverified")],["Upcoming events",jobs.reduce((n,j)=>n+(j.metrics?.upcoming||0),0)]].map(([name,value])=><div key={name} className="card screen-metric"><span>{name}</span><strong>{number(value)}</strong></div>)}</div>
+    <div className="screen-kpis focus-summary">{[["Website scans processed",processed],["Confirmed organisers",sum(jobs,"organizer")],["Keyword-qualified only",jobs.reduce((n,j)=>n+(j.metrics?.keywordOnly||0),0)],["Needs review",sum(jobs,"unverified")],["Upcoming events",jobs.reduce((n,j)=>n+(j.metrics?.upcoming||0),0)]].map(([name,value])=><div key={name} className="card screen-metric"><span>{name}</span><strong>{number(value)}</strong></div>)}</div>
     <section className="card screen-panel">
       <div className="screen-toolbar"><h2>All jobs</h2><span className="vs">{number(jobs.length)} jobs</span></div>
       {loading?<p className="vs">Loading screening jobs…</p>:jobs.length?jobs.map(j=><button className="screen-job focus-job" data-job-id={j.id} key={j.id} onClick={()=>select(j.id)}><span><b>{j.name}</b><small>Depth {j.depth} · {j.total} websites</small></span><span className="screen-progress"><progress aria-label="Job progress" max={j.total||1} value={j.total-(j.counts?.waiting||0)}/><small>{j.total-(j.counts?.waiting||0)} of {j.total} processed</small></span><span><b>{j.counts?.organizer||0}</b><small>Confirmed organisers</small></span><JobStatus state={j.state}/><span className="focus-arrow" aria-hidden="true">→</span></button>):<div className="focus-empty"><h3>No screening jobs yet</h3><p className="vs">Start with a website list to find relevant organisers.</p><button className="btn pri" onClick={()=>create()}>Create first job</button></div>}
@@ -275,7 +281,7 @@ export default function Jobs(){
   const allowed=filterCategories(view);
   return <div className="screen-app">
     <button className="btn focus-back" onClick={back}>← All jobs</button>
-    <div className="screen-toolbar focus-heading"><div><h1>{detail.job.name}</h1><div className="focus-job-meta"><JobStatus state={detail.state}/><span>{detail.job.total} websites · Depth {detail.job.depth}</span></div></div><button className="btn pri" onClick={()=>create()}>New job</button></div>
+    <div className="screen-toolbar focus-heading"><div><h1>{detail.job.name}</h1><div className="focus-job-meta"><JobStatus state={detail.state}/><span>{detail.job.total} websites · Depth {detail.job.depth}</span></div></div><div className="bar"><button className="btn" onClick={()=>{setId("");changeView("catalog");}}>Lead directory</button><button className="btn pri" onClick={()=>create()}>New job</button></div></div>
     {msg&&<p className="focus-notice" role="status">{msg}</p>}
     <section className="card screen-panel focus-progress-panel">
       {detail.state==="queued"&&<details><summary>Waiting for a worker to pick up websites</summary><p>No active task lease has been detected yet. {detail.worker?.externalWorker?"The separate worker must pick up the job. ":""}If it stays queued, use the hosted scan workflow with job ID <code>{id}</code>.</p>{detail.worker?.canDispatch?<button className="btn" disabled={busy} onClick={()=>action("start")}>Request hosted worker</button>:<a href="https://github.com/sagar-grv/warpbay-organisers/actions/workflows/scan.yml" target="_blank" rel="noreferrer">Open operator scan workflow</a>}</details>}

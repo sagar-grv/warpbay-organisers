@@ -20,6 +20,12 @@ export async function GET(req) {
       const old=await legacyList().catch(()=>[]);
       return Response.json({jobs:[...jobs,...old.map(j=>({...j,legacy:true}))],aiConfigured:aiConfigured(),workerReview:process.env.VERCEL_ENV==="preview"&&process.env.SCREEN_EXTERNAL_WORKER==="1"});
     }
+    if(sp.has("task")){
+      const jr=db.readTask?await db.readTask(id,sp.get("task")):await db.read(id);
+      const row=jr?.rows.find(r=>r.url===sp.get("task"));
+      if(!row)return fail("Result not found",404);
+      return Response.json({job:jr.job,row,workerReview:process.env.VERCEL_ENV==="preview"&&process.env.SCREEN_EXTERNAL_WORKER==="1"});
+    }
     if(sp.has("retry")){
       const kind=sp.get("retry");
       if(!["NULL","FAILED"].includes(kind))return fail("Invalid retry category");
@@ -73,17 +79,22 @@ export async function POST(req) {
         let result;
         if(body.action==="stage"){
           if(row.r.organizer!==true||!SALES_STAGES.includes(body.stage))return fail("Invalid sales stage");
-          result={...row.r,stage:body.stage};
+          result={...row.r,...(row.r.engine==="human"?{reviewedAt:row.r.reviewedAt||row.at}:{}),stage:body.stage,stageUpdatedAt:new Date().toISOString()};
         }else{
           const evidence=await db.evidence(body.id,body.url);if(!evidence.length)return fail("No stored evidence to evaluate");
           result={...await evaluateEvidence(evidence,{fields:jr.job.fields,conditions:jr.job.conditions,mode:jr.job.mode}),durationMs:row.r.durationMs,rendered:row.r.rendered,depth:row.r.depth};
+          if(row.r.engine==="human"){result={...result,automaticEvaluation:{organizer:result.organizer,reason:result.reason,engine:result.engine},organizer:row.r.organizer,reason:row.r.reason,engine:"human",reviewedAt:row.r.reviewedAt||row.at,confidence:null};}
+          if(row.r.stage){result.stage=row.r.stage;result.stageUpdatedAt=row.r.stageUpdatedAt||row.at;}
         }
         if(!await db.saveEvaluation(body.id,body.url,row.at,result))return fail("Result changed; refresh and try again",409);
         return Response.json({ok:true});
       }
       if(body.action==="review") {
         if(![true,false,null].includes(body.organizer)||!String(body.reason||"").trim())return fail("A classification and review reason are required");
-        return await db.review(body.id,body.url,body.organizer,String(body.reason).slice(0,1000))?Response.json({ok:true}):fail("Result not found",404);
+        const row=jr.rows.find(r=>r.url===body.url&&r.status==="done");if(!row)return fail("Result not found",404);
+        const decision={...row.r,organizer:body.organizer,reason:String(body.reason).slice(0,1000),engine:"human",reviewedAt:new Date().toISOString(),confidence:null};
+        if(row.r.stage)decision.stageUpdatedAt=row.r.stageUpdatedAt||row.at;
+        return await db.saveEvaluation(body.id,body.url,row.at,decision)?Response.json({ok:true}):fail("Result changed; refresh and try again",409);
       }
       if(body.action==='start'){
         const current=await db.read(body.id);
