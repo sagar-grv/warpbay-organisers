@@ -9,6 +9,7 @@ import {queueScan} from "../../../lib/runner.js";
 export const dynamic="force-dynamic";
 export const runtime="nodejs";
 const fail=(error,status=400)=>Response.json({error},{status});
+const workerInfo=()=>({canDispatch:process.env.VERCEL==="1"&&Boolean(process.env.GITHUB_DISPATCH_TOKEN),externalWorker:process.env.SCREEN_EXTERNAL_WORKER==="1"});
 const legacy=async id=>{const jr=await legacyRead(id);if(!jr)return null;const {m,...rest}=jr;return {...rest,legacy:true};};
 export async function GET(req) {
   const sp=new URL(req.url).searchParams,id=sp.get("id");
@@ -29,16 +30,16 @@ export async function GET(req) {
     }
     if(sp.has("resultPage")){
       const options=resultQuery(sp);
-      if(db.readPage){const paged=await db.readPage(id,options);if(paged)return Response.json(paged);}
+      if(db.readPage){const paged=await db.readPage(id,options);if(paged)return Response.json({...paged,worker:workerInfo()});}
       const jr=await db.read(id)||await legacy(id);if(!jr)return fail("Job not found",404);
-      return Response.json(pageResults(jr,options));
+      return Response.json({...pageResults(jr,options),worker:workerInfo()});
     }
     if(sp.has("evidence")&&db.hasJob&&await db.hasJob(id))return Response.json({pages:await db.evidence(id,sp.get("evidence"))});
     const jr=await db.read(id)||await legacy(id);if(!jr)return fail("Job not found",404);
     if(sp.has("evidence"))return Response.json({pages:jr.legacy?[]:await db.evidence(id,sp.get("evidence"))});
     const kind=sp.get("export");
     if(kind) {
-      if(!["organizers","unverified","failed","all"].includes(kind))return fail("Unknown download");
+      if(!["organizers","unverified","failed","all","event_leads"].includes(kind))return fail("Unknown download");
       const {head,rows}=downloadTable(jr,kind);
       const base=jr.job.name.replace(/[^\w-]+/g,"_")+"-"+kind;
       if(sp.get("format")==="xlsx") {
@@ -83,6 +84,14 @@ export async function POST(req) {
       if(body.action==="review") {
         if(![true,false,null].includes(body.organizer)||!String(body.reason||"").trim())return fail("A classification and review reason are required");
         return await db.review(body.id,body.url,body.organizer,String(body.reason).slice(0,1000))?Response.json({ok:true}):fail("Result not found",404);
+      }
+      if(body.action==='start'){
+        const current=await db.read(body.id);
+        if(!current||current.state!=='queued'||!current.counts.waiting)return fail('Only a waiting job can request a worker.',409);
+        if(!workerInfo().canDispatch)return fail('Automatic hosted dispatch is not configured. Start the local worker or run the GitHub scan workflow.',409);
+        const dispatch=await queueScan({jobId:body.id,batch:5,why:'manual retry',forceDispatch:true});
+        if(!dispatch.queued)return fail('Worker dispatch failed: '+(dispatch.error||'unknown error'),502);
+        return Response.json({ok:true,dispatch});
       }
       if(!["pause","resume","cancel","hide"].includes(body.action))return fail("Unknown action");
       const ok=await db.state(body.id,body.action);if(!ok)return fail("Job cannot be changed");
