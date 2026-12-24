@@ -40,3 +40,7 @@ The latest presentation refinement lives in app/polish.css, on top of the establ
 - [Layout](https://developer.apple.com/design/human-interface-guidelines/layout): spacious rounded groups, an inset desktop sidebar, a floating compact mobile navigation bar with safe-area clearance, segmented job-result controls, and a mobile evidence sheet. Dense company tables retain legible, stable content.
 
 The browser smoke test checks desktop and mobile, floating navigation, content entry animation, reduced-motion behavior, and the loaded admin controls. No extra dependencies, API calls, or production data changes.
+
+## Signal Studio (owner-selected option 2)
+Signal Studio is the default graphite command center with an explicit light-mode toggle. The desktop rail is 205px with a full-height neutral boundary, while mobile retains adaptive floating tabs. The approved visual uses a 151px data-driven circular outcomes chart and two-column outcomes/capacity layout; the legend labels all categories and the chart handles loading, empty, single-category, and mixed results without invented counts. Queue filters remain scoped to the current server-paginated job page. Existing evidence, roles, exports, and free-resource protections are unchanged. The approved concept uses synthetic sample data only; the deployed app uses real API values.
+The optional synthetic smoke on studio/ pull requests is limited to one browser run after the standard build and stores screenshots for one day; no live scans or production data are involved.

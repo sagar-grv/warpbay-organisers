@@ -32,3 +32,17 @@ jobs:
       - run: npm run lint
       - run: npm run build
 
+      - name: Signal Studio browser verification
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'studio/')
+        env:
+          WB_UI_ARTIFACT_DIR: ${{ runner.temp }}/warpbay-ui-artifacts
+          CHROME_PATH: /usr/bin/google-chrome
+        run: node scripts/ui-smoke.mjs
+      - name: Upload synthetic UI verification screenshots
+        if: always() && github.event_name == 'pull_request' && startsWith(github.head_ref, 'studio/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-visual-qa
+          path: ${{ runner.temp }}/warpbay-ui-artifacts/*.png
+          retention-days: 1
+          if-no-files-found: warn
