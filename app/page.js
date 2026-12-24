@@ -18,18 +18,20 @@ export function WorkspaceIcon({name,size=20}){
 }
 export default function Page() {
   const router=useRouter();
-  const [theme,setTheme]=useState("light");
+  const [theme,setTheme]=useState(null);
+  const mode=theme||"dark";
   const [identity,setIdentity]=useState(null),[identityError,setIdentityError]=useState("");
   const [view,setView]=useState("jobs"),[nav,setNav]=useState({view:"jobs",revision:0});
   useEffect(()=>{fetch("/api/admin/me").then(r=>{if(!r.ok)throw Error("Unable to load workspace access.");return r.json();}).then(setIdentity).catch(e=>setIdentityError(e.message));},[]);
   useEffect(()=>{
-    const saved=localStorage.getItem("wb-theme");
-    setTheme(saved==="dark"||saved==="light"?saved:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"));
+    let saved;try{saved=localStorage.getItem("wb-studio-theme");}catch{}
+    setTheme(saved==="light"?"light":"dark");
   },[]);
   useEffect(()=>{
+    if(!theme)return;
     document.documentElement.dataset.theme=theme;
     document.documentElement.style.colorScheme=theme;
-    localStorage.setItem("wb-theme",theme);
+    try{localStorage.setItem("wb-studio-theme",theme);}catch{}
   },[theme]);
   const area=view==="admin"?"admin":view==="catalog"?"catalog":"jobs";
   const title=area==="admin"?"Administration":area==="catalog"?"Lead directory":"Screening jobs";
@@ -41,7 +43,7 @@ export default function Page() {
   return <div className="workspace-shell">
     <a className="workspace-skip" href="#workspace-content">Skip to content</a>
     <aside className="workspace-sidebar">
-      <div className="workspace-brand"><span className="workspace-wordmark" role="img" aria-label="WarpBay"/><span className="workspace-product">LEAD INTELLIGENCE</span></div>
+      <div className="workspace-brand"><span className="workspace-wordmark" role="img" aria-label="WarpBay"/><span className="workspace-product">Lead intelligence</span></div>
       <nav className="workspace-nav" aria-label="Workspace navigation">
         <span className="workspace-nav-label">Research</span>
         <button aria-current={area==="jobs"?"page":undefined} onClick={()=>navigate("jobs")}><WorkspaceIcon name="jobs"/> <span>Screening jobs</span></button>
@@ -53,7 +55,7 @@ export default function Page() {
     <div className="workspace-body">
       <header className="workspace-topbar">
         <div className="workspace-crumb"><span>Lead intelligence</span><WorkspaceIcon name="chevron" size={15}/><strong>{title}</strong></div>
-        <div className="workspace-actions"><button className="btn workspace-theme" aria-label="Change color theme" title={theme==="dark"?"Light mode":"Dark mode"} onClick={()=>setTheme(t=>t==="dark"?"light":"dark")}><WorkspaceIcon name={theme==="dark"?"sun":"moon"} size={18}/><span>{theme==="dark"?"Light":"Dark"}</span></button><button className="btn" onClick={signOut}><WorkspaceIcon name="logout" size={17}/><span>Sign out</span></button></div>
+        <div className="workspace-actions"><button className="btn workspace-theme" aria-label="Change color theme" title={mode==="dark"?"Light mode":"Dark mode"} onClick={()=>setTheme(t=>(t||"dark")==="dark"?"light":"dark")}><WorkspaceIcon name={mode==="dark"?"sun":"moon"} size={18}/><span>{mode==="dark"?"Light":"Dark"}</span></button><button className="btn" aria-label="Sign out" title="Sign out" onClick={signOut}><WorkspaceIcon name="logout" size={17}/><span>Sign out</span></button></div>
       </header>
       <main id="workspace-content" className="focus-main" data-view={view} tabIndex={-1}>
        {identityError&&<div role="alert" className="focus-notice">{identityError} <button className="btn" onClick={()=>location.reload()}>Reload</button></div>}

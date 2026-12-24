@@ -34,7 +34,7 @@ function ReviewPriorityCell({row}){
  if(!priority)return <small>Re-evaluate to prioritise</small>;
  return <><b>{priority.band[0].toUpperCase()+priority.band.slice(1)} · {priorityScore(row)}</b><small>Review priority, not confidence</small></>;
 }
-function JobStatus({state}){const text={queued:"Waiting for worker",running:"Screening",paused:"Paused",complete:"Complete","complete with errors":"Complete with failures",cancelled:"Cancelled"}[state]||state;return <span className={"job-state job-state-"+String(state).replaceAll(" ","-")}>{text}</span>;}
+function JobStatus({state}){const text={queued:"Waiting for worker",running:"Screening",paused:"Paused",complete:"Complete","complete with errors":"Complete with failures",cancelled:"Cancelled"}[state]||state;return <span className={"job-state job-state-"+String(state).replaceAll(" ","-")}>{state==="complete"&&<ResearchIcon name="check" size={13}/>} {text}</span>;}
 
 function Input({onCreate,onCancel,aiAvailable,initial,resource}){
   const [name,setName]=useState(initial?.name||"");
