@@ -1,50 +1,77 @@
-# WarpBay Organisers: product architecture
+# WarpBay — product and system architecture
 
-Goal: find event organisers that fit Sagar's ICP, qualify them with his rules, and keep one trusted database.
-Status labels: BUILT (on branch feat/whr-parity), PROPOSAL (not built, needs Sagar's explanation or yes).
+## Product purpose
 
-## 1. Pipeline (his ICP PDF, in order)
-1. Input: URLs in Inputs/Discovery/Import. BUILT
-2. Scan queue: scan button, daily cron, and "Qualify next 5" batch. Small batches, 40s time-out per site, failed sites move on. BUILT
-3. Crawl layer: Crawlee (free, Apache-2.0, Node, runs inside the app, no browser, no paid service). Follows every same-site anchor tag as a page (event-like links first, depth 2, 12 pages max, robots.txt respected, public addresses only). BUILT
-3a. Optional Firecrawl backend (OFF by default): only for near-empty JS pages, capped at 900 credits/month so it stays inside the 1,000 free. Crawlee is always the fallback. BUILT, UNTESTED (no key)
-3b. Scrape: meta title, description, header, footer, overview, contact pages, event pages (up to 5 extra), exhibitor lists (robots.txt respected). BUILT
-4. Keyword check: Yes vs No lists (Doc 1, Doc 2). 25+ No = automatic No. More No = No. More Yes = Next stage. Tie = Needs review. Booth builders = No. BUILT
-5. Website domain matching: footer email domain vs site domain. BUILT
-6. Event pages and upcoming events: only clear future dates count. BUILT
-7. Score (volume of relevant data): upcoming events, event pages, event details, working links, 25 each. Below 30 or No = Irrelevant, excluded. BUILT (30 is my default)
-8. Similarity to the 20 marked organisers. BUILT (needs his OK on method)
-9. Stages after score: NOT DEFINED by him. PROPOSAL only: outreach list, owner assignment, follow-up status.
+WarpBay is a B2B event-organiser intelligence and sales research system, not a scraper or a general event directory. Its primary user is the WarpBay sales/research team. It turns submitted website lists into distinct, evidence-backed prospects who may benefit from WarpBay's event-management offering. It should answer:
 
-## 2. Data model (Supabase, 13 tables + qualify)
-organisers (one row per site, scan results), qualify (one row per qualification run, latest wins), participants (exhibitors per event edition), merges, edits, history, activity, views, settings, imports, discovery, inputs, outreach.
-Rules: original sheet tabs never written; "delete" = hide; merges never lose data; every change logged in activity.
+1. Is the website owner an event organiser, a vendor, an event listing site, or still unknown?
+2. Which real conferences, summits, awards, exhibitions, expos and trade shows can be found, and which are proven to belong to the organiser?
+3. What publicly published business contact, company/location and event information can be sourced?
+4. Is this a fresh, actionable lead or one already researched/contacted?
+5. Can a researcher inspect sources, correct uncertain decisions and export a clean list without redoing past work?
 
-## 3. Modules
-Research (search/filter), Qualify (verdicts, score, reasons), Board (competing events, churn, prospects from exhibitor lists), Discover, Duplicates, Trends, Access.
+No automatic outreach or guessed identity. India/state/location are searchable attributes, not assumed values. The eight developer-requested event phrases qualify a lead for the Verified Leads workspace but do not prove ownership. Event presence, organiser ownership, sales readiness, and an outreach stage are four different concepts.
 
-## 4. Backend switch
-STORAGE=supabase uses Supabase, otherwise Google Sheets. Rollback = remove the variable and redeploy. Final sheet re-copy right before cutover.
+## Architecture in the current preview
 
-## 5. Alerts (PROPOSAL, paused)
-WhatsApp alert for watched events, max one per day (approved earlier, paused at 2:44 PM). Not built.
+```mermaid
+flowchart TD
+  A[CSV / Excel / pasted sites] --> B[Normalize and deduplicate within job]
+  B --> C[(Durable jobs and leased tasks)]
+  C --> D[Independent screening worker]
+  D --> E[Safe HTTP crawl / sitemap / Crawlee recovery / JS fallback]
+  E --> F[Source-backed evidence and structured fields]
+  F --> G[Rule-based ownership + event validation]
+  F --> H[Eight keyword signals]
+  F --> I[Optional offline ML / manual AI review]
+  G --> J[(Task observations and immutable history)]
+  H --> J
+  I --> J
+  J --> K[Per-job results, events, failures and review]
+  J --> L[Cross-job lead directory by hostname]
+  L --> M[Conflict, freshness and contact readiness gate]
+  K --> N[Human review and rescan]
+  N --> J
+  M --> O[Sales research stage / filtered CSV and Excel]
+  O --> J
+```
 
-## 6. Guardrails
-No go-live, merge, deploy or email sending without his yes. Free tools only. No 10Times scraping, WHR data or WHR branding.
+| Layer | Implementation | Responsibility |
+|---|---|---|
+| UI and access | Next.js, app/Jobs.js, app/LeadDirectory.js, proxy.js | Authenticated import, job monitoring, evidence review, sales directory, export. |
+| API | app/api/jobs/route.js, app/api/catalog/route.js | Validate requests, page job data, project directory, preserve review/stage updates, safe CSV/Excel. |
+| Data and orchestration | screen_jobs, screen_tasks, screen_pages, screen_history; screen-queue.js, screen-postgres.js, screen-storage.js | Durable per-job input, atomic leases, bounded retries, resumability, page evidence, observation history, role-limited storage. |
+| Acquisition | screen-crawl.js, crawl.js, crawlee-fallback.js | Bounded-depth crawling, public-address and robots checks, source preservation, canonical aliases, JS fallback. |
+| Extraction and ownership | evidence.js, jobscan.js, organiser-evidence.js, decide.js, organiser-recall.js, keyword-qualification.js | Record explicit facts and ownership witnesses. External events can be discovered without promoting ownership. |
+| Optional AI | screen-ai.js, organiser-ai-evidence.js, ml-review.js | Prioritise difficult cases using private model or manually requested AI; do not auto-promote unsupported results. |
+| Lead intelligence | lead-catalog.js | Compact project-wide observations, one row per host, latest successful result, explicit human review precedence, conflict detection, fresh contact gate, cross-job stage history. |
+| Delivery | Dockerfile.worker, GitHub scan workflow, Vercel preview | Web/API separated from async crawling; worker can run locally or as hosted job. |
 
-## 7. Open questions
-alpcord / ia-meetings status; similarity method; score cutoff number; what comes after the score.
+## Data semantics and decision rules
 
-## 8. Large-scale design (3,000 to 100,000+ sites)
-Layers, each usable alone, no AI needed:
-1. Ingest: CSV/Discover in chunks of 500, de-duplicated by root domain, stored as "waiting". BUILT (chunks); root-domain dedupe exists via Duplicates view.
-2. Crawl (Crawlee): depth 1 = home page only, up to 3 depths, 8/14/20 page caps. BUILT.
-   Early discard at depth 1: if the home page alone is a clear No (auto-No, booth builder, or No keywords ahead by 3+), stop, no deeper crawl, no AI. BUILT. 1 of 20 marked sites discarded early (a No site), 0 wrongly.
-   Deeper pass only when email, phone, address or events are still missing. BUILT.
-3. Organise: raw HTML to fields (name, meta, overview, email, phone, address, events with dates, exhibitors, page URLs, domain match). BUILT. Validation: emails/phones format, dates unambiguous year, domain match label.
-4. Pre-process/rules: keyword counts, verdict, upcoming check, volume score, similarity. BUILT. Pure code, repeatable, explainable (every verdict has a reason).
-5. Optional AI layer (OFF in the qualify queue): reads only sites left "Needs review" or with thin data, copies values only if they appear in the page text (existing verify step). Raises accuracy on edge cases; never the decider alone. Existing Gemini free-tier code stays behind a key.
-6. Store: Supabase tables; qualify keeps the latest run per site plus history.
-7. Show only what is needed: Qualify default view = Next stage and Needs review; No and Irrelevant behind filters; each row expandable for evidence.
-8. Throughput: batches of 50 (10 calls of 5), at most 3 crawls at once per server, 600 KB page cap. About 3.6 s per site effective. 3,000 sites is roughly 3 hours of browser-open time, so unattended running (GitHub Actions worker) is the proposal for scale. PROPOSAL, needs his yes.
-9. Not defined yet: his final field list and validations document (he said he will send it). The data format will be fitted to it when it arrives.
+- **Observation identity:** an individual submitted website within one job; the source result and evidence are never merged destructively. Same domain across multiple jobs yields one directory entry; strip www, scheme and path, preserve different subdomains. Failed/queued or archived jobs do not enter the directory. Failed rescans do not erase a successful observation. Different domains can still represent one company: this is not legal-entity deduplication.
+- **Decision selection:** newest successful job observation by job creation date unless an explicit human-reviewed decision exists; use latest human review timestamp. Earlier conflicting automated observations are resolved by later human review; conflicting newer explicit verdicts are flagged for human reconciliation. A newer unresolved automatic scan supersedes an older automatic confirmation. Do not blend contacts from contradictory observations.
+- **Human review:** a stored-page re-evaluation refreshes machine-derived facts but does not overwrite a human ownership decision or sales stage. Human edits use compare-and-set to avoid overwriting a concurrent result. Human and stage timestamps are recorded separately for new changes. Legacy records without timestamps fall back to observation update time.
+- **Keyword leads:** eight case/whitespace-insensitive event phrases with same-site URL/excerpt. Display alongside confirmed organisers in the job's Verified Leads tab; in directory, explicitly separated from ownership-confirmed companies. Alternate historic observations can be inspected.
+- **Upcoming events:** re-evaluate full, source-backed dates against today at directory-read time. Include an ISO timestamp or full named-month date; never assert a year-only date is upcoming. Ownership remains separate, and past events remain in job history.
+- **Sales-readiness:** ownership confirmed, no unresolved conflicting explicit verdicts, a published business email or phone with source URL, source job within 90 days, pre-outreach stage. This is research readiness, not delivery validation, consent, buying intent, or a contact guarantee. Existing Contacted/Replied/Closed stages direct follow-up or no duplicate outreach. Stage comes from most recent explicit stage update across successful observations; new crawls cannot automatically reset it.
+- **Evidence:** each directory entry links to its source job and exact result drawer. Recent alternate observations retain their source job links. CSV and Excel use the same current filters, source identifiers and safe spreadsheet cell encoding.
+
+## Deployment and quality
+
+Current design is a modular monolith with a separate worker, not unnecessary microservices. Next.js handles interactive/API requests; Postgres stores results; job workers perform network-bound crawling. The preview PostgreSQL connection is restricted to screening tables; no schema migration is needed for the directory. The current directory retrieves a compact projection and groups at most 50,000 successful observations on the server; the UI receives a page of 25. It fails explicitly above that bound. SQLite and REST fallbacks read completed job records. Large exports and larger datasets require a materialized or transactional company index plus database-side filters/paging; do not claim 100k scale tested.
+
+The 1,310-site historical benchmark (provisional labels) reached 83.96% reference precision and 46.73% recall with rules, and 84.39% / 51.49% with strict model-assisted candidate selection. This does not establish accuracy on independently adjudicated data. Review a stratified contradiction sample, freeze an independently labelled holdout, measure precision/recall by domain type, event extraction and contact provenance, then promote model changes only after a quality gate. Track acquisition failures separately.
+
+### Next production gates
+
+1. Configure a restricted Actions dispatch credential or provision the existing Cloud Run worker design, then test a scan with the local laptop offline. Credentials and any paid hosting require owner control.
+2. Independently label benchmark disagreements; report classification, event and contact field metrics with confidence intervals, coverage and cost/latency.
+3. For larger workloads persist company identity, ownership observations, outreach stage and review ledger as normalized records; add indexed queries, idempotent ingestion and reprocessing, RBAC per team and audited exports as needed. Load-test 10k–100k observations, worker recovery, rate limiting, retention and backup/restore on staging.
+4. Verify external tester access and acceptance before production promotion. Main and production data remain unchanged by preview development.
+
+The original legacy research dashboard, Google Sheets/legacy routes and schemas remain in the repository for compatibility. The product uses the focused screening and lead-directory workspace; this document supersedes the previous plan's legacy module architecture.
+
+## Production cutover configuration
+
+Production uses the existing allow-list and legacy Supabase credentials and the same verified screening database through the restricted screening-only role. No legacy records are deleted or migrated. The main-branch GitHub screening workflow drains all ready tasks and runs an hourly recovery pass. It has a main-only environment and restricted database/optional NVIDIA secrets; public workflow logs omit submitted URLs. The existing legacy scanner has its own workflow and prior schedule to preserve legacy operation. The private ML weights remain local; hosted deterministic rules and optional manual AI review do not automatically promote unsupported ownership claims.

@@ -5,3 +5,8 @@ node_modules
 *.pem
 *.png
 !.env.example
+
+# Private company data and local databases
+/data/
+.local/
+docs/requirements/

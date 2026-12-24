@@ -1,0 +1,57 @@
+name: production smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref_name == 'main'
+    environment: warpbay-screening-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Verify live production, dispatch and worker
+        env:
+          APP_CRON_SECRET: ${{ secrets.WARPBAY_CRON_SECRET }}
+        run: |
+          node --input-type=module <<'NODE'
+          const base="https://warpbay-organisers.vercel.app";
+          const secret=process.env.APP_CRON_SECRET;
+          if(!secret)throw Error("Production smoke requires the existing application cron credential");
+          const h={authorization:"Bearer "+secret,"content-type":"application/json",origin:base};
+          const get=async(path,options={})=>{
+            const r=await fetch(base+path,{...options,headers:{...h,...options.headers},signal:AbortSignal.timeout(45000)});
+            if(!r.ok)throw Error("Application returned "+r.status+" at "+path.split("?")[0]);
+            return r.json();
+          };
+          const unauth=await fetch(base+"/api/catalog",{redirect:"manual"});
+          if(unauth.status!==401)throw Error("Catalog authorization check did not reject unauthenticated request");
+          const catalog=await get("/api/catalog");
+          if(!Number.isInteger(catalog.summary?.unique))throw Error("Catalog response invalid");
+          const ready=await get("/api/catalog?category=ready");
+          console.log("Catalog and authorization checks passed; unique domains",catalog.summary.unique,"ready",ready.total);
+          const test=await get("/api/jobs",{method:"POST",body:JSON.stringify({name:"Dot production smoke (disposable)",urls:["https://example.com/","https://fnctn1.com/","https://www.example.com/?utm_source=smoke"],depth:1,mode:"rules",fields:[],conditions:""})});
+          if(!test.jobId)throw Error("No smoke job ID");
+          const id=test.jobId;
+          console.log("Created disposable scan",id);
+          let completed=false;
+          try{
+            if(test.added!==2||test.dup!==1||test.dispatch?.queued!==true||test.dispatch?.runner==="external-worker")throw Error("Production queue dispatch or input deduplication failed");
+            console.log("Hosted dispatch accepted and duplicate rejected");
+            for(let i=0;i<48;i++){
+              const j=await get("/api/jobs?id="+encodeURIComponent(id));
+              if(j.counts?.waiting===0){
+                const done=j.rows.filter(r=>r.status==="done");
+                const withKeywords=done.filter(r=>r.r?.keywordQualification?.version==="event-keywords-v1");
+                if(!done.length||withKeywords.length!==done.length)throw Error("No correctly persisted crawler result");
+                console.log("Hosted worker completed; successful",done.length,"failed",j.counts.failed,"keyword-qualified",done.filter(r=>r.r?.keywordQualification?.matched).length);
+                completed=true;break;
+              }
+              await new Promise(r=>setTimeout(r,10000));
+            }
+            if(!completed)throw Error("Hosted screening did not finish within smoke window");
+          }finally{
+            await get("/api/jobs",{method:"POST",body:JSON.stringify({action:"hide",id})});
+            console.log("Archived only the disposable smoke job");
+          }
+          NODE

@@ -36,9 +36,10 @@ export default function Duplicates({ onChanged }) {
   return (<div><h1 className="vt">Duplicates</h1><p className="vs">Organisers that look like the same company, side by side. Pick what to keep, then merge. The extra rows are removed from the app, your original sheet tabs are never changed.</p>
     {err && <p className="err">{err}</p>}{!d && !err && <p className="vs">Looking for duplicates\u2026</p>}
     {d && <div id="dupl" style={{}}>
-      <p style={{ margin: "0 0 14px" }}><b>{d.groups.length}</b> {d.groups.length === 1 ? "group" : "groups"} to review.{d.separate ? <> <button className="btn" style={{ marginLeft: 8 }} onClick={reset}>Show {d.separate} hidden "not duplicates" again</button></> : null}</p>
+      <p style={{ margin: "0 0 14px" }}><b>{d.groups.length}</b> {d.groups.length === 1 ? "group" : "groups"} to review.{d.separate ? <> <button className="btn" style={{ marginLeft: 8 }} onClick={reset}>Show {d.separate} hidden &quot;not duplicates&quot; again</button></> : null}</p>
       {d.groups.map(g => <Group key={g.id + g.members.length} g={g} onDone={changed} />)}
       {!d.groups.length && <div className="card"><p style={{ margin: 0 }}>No duplicates found.</p></div>}
       {d.merged.length > 0 && <div className="card" style={{ marginTop: 18 }}><h3>Recently merged</h3>{d.merged.map(x => <div className="ev" key={x.at}><div>{x.removed.map(r => r.name || r.url.replace(/^https?:\/\//, "")).join(", ")} merged into {x.keepName}<div style={{ fontSize: 12, color: "var(--mute)" }}>{new Date(x.at).toLocaleString()}</div></div><span><button className="btn" onClick={() => undo(x.at)}>Undo</button></span></div>)}</div>}
     </div>}</div>);
 }
+
