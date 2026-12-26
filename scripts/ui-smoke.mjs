@@ -4,6 +4,7 @@ import {mkdtemp,mkdir} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import puppeteer from "puppeteer-core";
+import * as XLSX from "xlsx";
 import {openQueue} from "../lib/screen-queue.js";
 import {FIELDS} from "../lib/screen-shared.js";
 const dir=await mkdtemp(path.join(tmpdir(),"warpbay-ui-"));const shots=process.env.WB_UI_ARTIFACT_DIR?path.resolve(process.env.WB_UI_ARTIFACT_DIR):dir;await mkdir(shots,{recursive:true});
@@ -31,7 +32,38 @@ try{
  await page.goto(base+"/login",{waitUntil:"networkidle2"});await check(()=>document.body.innerText.includes("Welcome to WarpBay"));await check(()=>document.documentElement.dataset.theme==="dark");assert(await page.$eval(".workspace-wordmark",e=>getComputedStyle(e).backgroundImage.includes("warpbay-wordmark")));await shot("login");
  await page.type('input[type=password]',env.APP_PASSWORD);await click("Sign in");await check(()=>document.body.innerText.includes("Sample exhibition research"));await check(()=>document.body.innerText.includes("Admin console"));assert.equal(await page.$eval(".workbench-heading",el=>getComputedStyle(el).animationName),"surfaceIn");await overflow();await check(()=>document.querySelector(".outcome-metric strong")?.textContent==="71");assert(await page.$eval(".studio-ring",e=>getComputedStyle(e).backgroundImage.includes("conic-gradient")));assert(await page.$eval(".studio-ring",e=>e.getAttribute("aria-label").includes("Confirmed: 37")));assert.equal(await page.$$eval(".queue-row",rows=>rows.length),4);await page.type("input[aria-label=\"Search jobs on this page\"]","Sample exhibition");await check(()=>document.querySelectorAll(".queue-row").length===1);await click("Clear filters");await check(()=>document.querySelectorAll(".queue-row").length===4);await page.evaluate(()=>document.activeElement?.blur());await shot("jobs");
  await click("New job");await check(()=>document.querySelector("h1")?.textContent==="New screening job");await page.evaluate(()=>{const el=document.querySelector(".focus-upload");const dt=new DataTransfer();dt.items.add(new File(["website\nhttps://example.org\nhttps://another.org"],"fixture.csv",{type:"text/csv"}));el.dispatchEvent(new DragEvent("dragover",{bubbles:true,cancelable:true,dataTransfer:dt}));window.__fixtureDrop=dt;});await check(()=>document.querySelector(".focus-upload")?.classList.contains("is-dragging"));await page.evaluate(()=>document.querySelector(".focus-upload").dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:window.__fixtureDrop})));await check(()=>document.body.innerText.includes("2 valid websites"));await click("Clear file");await page.waitForSelector("#website-addresses");await page.type("#website-addresses","example.org\nhttps://example.org\nhttps://another.org");await check(()=>document.body.innerText.includes("2 valid websites"));assert(await page.$eval(".focus-submit",b=>!b.disabled));await shot("new-job");
- await click("Back to jobs");await check(()=>document.body.innerText.includes("Sample exhibition research"));await page.click("[data-job-id="+JSON.stringify(id)+"]");await check(()=>document.body.innerText.includes("Example Exhibitions"));await shot("results");
+ // Regression: replacements must never leave a previous valid file submittable.
+ const drop=async(name,contents)=>page.evaluate(({name,contents})=>{
+   const dt=new DataTransfer();dt.items.add(new File([contents],name,{type:"text/plain"}));
+   document.querySelector(".focus-upload").dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:dt}));
+ },{name,contents});
+ await page.evaluate(()=>{const original=File.prototype.text; File.prototype.text=function(){
+   if(this.name!=="slow.csv")return original.call(this);
+   return new Promise(resolve=>{window.__finishSlowRead=()=>{File.prototype.text=original;resolve("website\nwrong-batch.test");};});
+ };});
+ await drop("slow.csv","unused");await check(()=>document.body.innerText.includes("Reading slow.csv"));
+ await drop("correct.csv",'Company;Website\r\n"Org; Inc";preflight-one.test\r\nAnother;preflight-two.test');
+ await check(()=>document.body.innerText.includes("Selected file: correct.csv")&&document.body.innerText.includes("2 valid websites"));
+ await page.evaluate(()=>window.__finishSlowRead());assert(await page.$eval(".screen-form",e=>e.innerText.includes("correct.csv")));
+ await drop("unsupported.txt","wrong-batch.test");await check(()=>document.querySelector('[role="alert"]')?.textContent.includes("Choose a CSV"));
+ assert(await page.$eval(".focus-submit",b=>b.disabled));await click("Dismiss file");await page.waitForSelector("#website-addresses");
+ // Selecting the exact same workbook after clearing must work. The browser
+ // entry point must still combine valid worksheets in a real .xlsx upload.
+ const wb=XLSX.utils.book_new();for(const [sheet,url] of [["West","west.test"],["East","east.test"]])XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["Company","Website"],[sheet,url]]),sheet);
+ const filePath=path.join(dir,"regions.xlsx");XLSX.writeFile(wb,filePath);
+ for(const repeat of [false,true]){
+   await (await page.$("#screen-file")).uploadFile(filePath);await check(()=>document.body.innerText.includes("Selected file: regions.xlsx")&&document.body.innerText.includes("2 valid websites"));
+   assert(await page.$eval(".screen-form",el=>el.innerText.includes("All data worksheets (2)")));await click("Clear file");
+   await page.waitForSelector("#website-addresses");
+ }
+ await drop("submit.tsv","Company\tWebsite\nA\tpreflight-one.test\nB\tpreflight-two.test\nC\tbad\nD\thttps://www.preflight-one.test");
+ await check(()=>document.body.innerText.includes("1 duplicate · 1 invalid"));let posts=[];
+ const recordPost=r=>{if(r.method()==="POST"&&r.url()===base+"/api/jobs")posts.push(JSON.parse(r.postData()));};
+ page.on("request",recordPost);await page.$eval(".focus-submit",b=>{b.click();b.click();});
+ await check(()=>document.querySelector("h1")?.textContent==="submit"&&document.body.innerText.includes("2 websites"));
+ page.off("request",recordPost);assert.equal(posts.length,1,"double activation must create only one batch");
+ assert.deepEqual(posts[0].urls,["https://preflight-one.test/","https://preflight-two.test/"]);
+ await click("← All jobs");await check(()=>document.body.innerText.includes("Sample exhibition research"));await page.click("[data-job-id="+JSON.stringify(id)+"]");await check(()=>document.body.innerText.includes("Example Exhibitions"));await shot("results");
  await click("View");await check(()=>!!document.querySelector('[role=dialog]'));await shot("evidence");await page.keyboard.press("Escape");await check(()=>!document.querySelector('[role=dialog]'));
  await click("Lead directory");await check(()=>!!document.querySelector("input[aria-label=\"Search directory\"]"));await page.type("input[aria-label=\"Search directory\"]","Example Exhibitions");await check(()=>document.body.innerText.includes("Example Exhibitions"));await shot("directory");await page.click(".directory-metric:nth-child(2)");await check(()=>document.querySelector('select[aria-label="Directory category"]')?.value==="confirmed");
  await click("Admin console");await check(()=>!!document.querySelector("#admin-email")&&!!document.querySelector("#limit-dailyAttempts"));await shot("admin");

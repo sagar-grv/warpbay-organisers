@@ -1,6 +1,7 @@
 "use client";
 import {useCallback,useEffect,useMemo,useRef,useState} from "react";
-import {parse} from "./Importer";
+import {parseDelimited} from "../lib/delimited-import";
+import {watchVisiblePage,queueIsActive,jobIsActive} from "../lib/visible-poll";
 import LeadDirectory from "./LeadDirectory";
 import JobOverview,{ResearchIcon} from "./JobOverview";
 import {worksheetInfo,websiteValues,dataWorksheets} from "../lib/screen-import";
@@ -16,8 +17,11 @@ const ALL_SHEETS="__all_data_sheets__";
 const FILTERS=RESULT_FILTERS;
 
 async function api(path,options={}){
-  const res=await fetch(path,options),data=await res.json();
-  if(!res.ok){const error=new Error(data.error||"Request failed");error.status=res.status;throw error;}
+  const res=await fetch(path,options),data=await res.json().catch(()=>null);
+  if(!res.ok||data===null){
+    const error=new Error(data?.error||(res.status===401?"Your session expired. Sign in again.":res.status===429?"Free request budget reached. Try again after the budget resets.":"Could not load the response. Please try again."));
+    error.status=res.status;throw error;
+  }
   return data;
 }
 const post=body=>api("/api/jobs",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
@@ -38,6 +42,10 @@ function JobStatus({state}){const text={queued:"Waiting for worker",running:"Scr
 
 function Input({onCreate,onCancel,aiAvailable,initial,resource}){
   const [name,setName]=useState(initial?.name||"");
+  const [importState,setImportState]=useState({status:"idle",file:"",error:""});
+  const importVersion=useRef(0),autoName=useRef(""),submitLock=useRef(false);
+  const importBlocked=importState.status==="reading"||importState.status==="error";
+  useEffect(()=>()=>{importVersion.current++;},[]);
   const [reuseRecent,setReuseRecent]=useState(!initial);
   const [sheets,setSheets]=useState({}),[sheet,setSheet]=useState(""),[column,setColumn]=useState(0),[header,setHeader]=useState(true);
   const [pasted,setPasted]=useState(initial?.urls?.join("\n")||"");
@@ -47,37 +55,56 @@ function Input({onCreate,onCancel,aiAvailable,initial,resource}){
   const [msg,setMsg]=useState(""),[busy,setBusy]=useState(false),[dragging,setDragging]=useState(false);
   const sheetsInfo=useMemo(()=>dataWorksheets(sheets),[sheets]);
   const rows=useMemo(()=>sheet===ALL_SHEETS?EMPTY:worksheetInfo(sheets[sheet]||EMPTY).rows,[sheet,sheets]);
-  const raw=useMemo(()=>sheet===ALL_SHEETS?sheetsInfo.flatMap(info=>info.values):rows.length?websiteValues({rows,column,header}):pasted.split(/[\r\n,;\s]+/).filter(Boolean),[sheet,sheetsInfo,rows,header,column,pasted]);
-  const preview=useMemo(()=>normalize(raw),[raw]);
+  const raw=useMemo(()=>importBlocked?EMPTY:sheet===ALL_SHEETS?sheetsInfo.flatMap(info=>info.values):sheet?websiteValues({rows,column,header}):pasted.split(/[\r\n,;\s]+/).filter(Boolean),[importBlocked,sheet,sheetsInfo,rows,header,column,pasted]);
+  const preview=useMemo(()=>normalize(raw,{sampleLimit:3}),[raw]);
+  const available=resource?.policy&&resource?.usage?Math.max(0,Math.min(resource.policy.dailyAttempts-resource.usage.dailyAttempts,resource.policy.monthlyAttempts-resource.usage.monthlyAttempts)):null;
 
   function choose(data,key){
     const info=worksheetInfo(data[key]||EMPTY);
     setSheets(data);setSheet(key);setColumn(info.column);setHeader(info.header);
   }
 
+  function clearFile(){
+    importVersion.current++;setSheets({});setSheet("");setMsg("");
+    const prior=autoName.current;autoName.current="";setName(current=>current===prior?"":current);
+    setImportState({status:"idle",file:"",error:""});
+  }
   async function pick(file){
-    if(!file)return;
-    if(!/\.(csv|xlsx?|xls)$/i.test(file.name)){setMsg("Choose a CSV or Excel file.");return;}
-    if(file.size>15*1024*1024){setMsg("Split files larger than 15 MB into smaller worksheets.");return;}
+    if(!file||submitLock.current)return;
+    const version=++importVersion.current;
+    setSheets({});setSheet("");setMsg("");
+    setImportState({status:"reading",file:file.name,error:""});
     try{
+      if(!/\.(?:csv|tsv|xlsx?)$/i.test(file.name))throw Error("Choose a CSV, TSV or Excel file.");
+      if(file.size>15*1024*1024)throw Error("Split files larger than 15 MB before importing.");
       let data;
       if(/\.xlsx?$/i.test(file.name)){
-        const X=await import("xlsx"),wb=X.read(await file.arrayBuffer());
+        const X=await import("xlsx"),buffer=await file.arrayBuffer();
+        if(version!==importVersion.current)return;
+        const wb=X.read(buffer);
         data=Object.fromEntries(wb.SheetNames.map(n=>[n,X.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:""})]));
-      }else data={[file.name]:parse(await file.text())};
-      if(!Object.keys(data).length)throw new Error("No sheets found");
-      const detected=dataWorksheets(data);choose(data,detected.length>1?ALL_SHEETS:detected[0]?.name||Object.keys(data)[0]);setName(file.name.replace(/\.\w+$/,""));setPasted("");setMsg("");
-    }catch(e){setMsg("Could not read file: "+e.message);}
+      }else{
+        const text=await file.text();if(version!==importVersion.current)return;
+        data={[file.name]:parseDelimited(text,{tsv:/\.tsv$/i.test(file.name)})};
+      }
+      if(!Object.values(data).some(r=>r.length))throw Error("The file is empty. Choose a file with at least one website.");
+      if(version!==importVersion.current)return;
+      const detected=dataWorksheets(data);choose(data,detected.length>1?ALL_SHEETS:detected[0]?.name||Object.keys(data)[0]);
+      const prior=autoName.current,nextName=file.name.replace(/\.\w+$/,"");
+      setName(current=>!current||current===prior?nextName:current);autoName.current=nextName;
+      setImportState({status:"ready",file:file.name,error:""});
+    }catch(e){if(version===importVersion.current)setImportState({status:"error",file:file.name,error:e.message||"Could not read file."});}
   }
 
   async function submit(){
-    setBusy(true);setMsg("");
+    if(submitLock.current||importBlocked||!preview.urls.length||raw.length>MAX_URLS||!fields.length)return;
+    submitLock.current=true;setBusy(true);setMsg("");
     try{
       const activeMode=aiAvailable?mode:"rules";
-      const result=await post({name:name.trim(),urls:raw,depth,conditions:activeMode==="rules"?"":conditions,fields,mode:activeMode,reuseRecent});
+      const result=await post({name:name.trim(),urls:preview.urls,depth,conditions:activeMode==="rules"?"":conditions,fields,mode:activeMode,reuseRecent});
       if(!result.jobId){setMsg(result.message||"No new websites to scan.");return;}
       onCreate(result.jobId,(result.reused?result.reused+" recently resolved domains reused from the Lead directory. ":"")+(result.dispatch?.runner==="budget-wait"?"Job saved. Screening will resume when the free resource budget allows.":result.dispatch&&!result.dispatch.queued?"Job saved. Connect or start the worker to process it.":"Job saved."));
-    }catch(e){setMsg(e.message);}finally{setBusy(false);}
+    }catch(e){setMsg(e.message);}finally{submitLock.current=false;setBusy(false);}
   }
 
   return <div className="focus-input">
@@ -86,15 +113,19 @@ function Input({onCreate,onCancel,aiAvailable,initial,resource}){
     {initial&&<div className="focus-notice">This is a separate retry job. The original screening results will remain available.</div>}
     <div className="screen-grid">
       <section className="card screen-panel">
-        <div className="workflow-step"><span>01</span> INPUT</div><h2>Website list</h2><p className="vs">Upload a CSV or Excel list, or paste website addresses.</p>
-        <div className={"focus-upload"+(dragging?" is-dragging":"")} onDragOver={e=>{e.preventDefault();setDragging(true);}} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDragging(false);}} onDrop={e=>{e.preventDefault();setDragging(false);pick(e.dataTransfer.files?.[0]);}}><input className="focus-file-input" id="screen-file" type="file" accept=".csv,.xlsx,.xls" onChange={e=>pick(e.target.files[0])}/><label className="btn focus-file" htmlFor="screen-file"><span className="upload-glyph"><ResearchIcon name="upload" size={25}/></span><strong>{dragging?"Drop your file to import":"Choose a CSV or Excel file"}</strong><small>or drop a file here · up to 15 MB</small></label></div>
-        {Object.keys(sheets).length>0?<div className="screen-form">
+        <div className="workflow-step"><span>01</span> INPUT</div><h2>Website list</h2><p className="vs">Upload a CSV, TSV or Excel list, or paste website addresses.</p>
+        <div className={"focus-upload"+(dragging?" is-dragging":"")} onDragOver={e=>{e.preventDefault();setDragging(true);}} onDragLeave={e=>{if(!(e.relatedTarget instanceof Node)||!e.currentTarget.contains(e.relatedTarget))setDragging(false);}} onDrop={e=>{e.preventDefault();setDragging(false);pick(e.dataTransfer.files?.[0]);}}><input className="focus-file-input" id="screen-file" type="file" accept=".csv,.tsv,.xlsx,.xls" disabled={busy} onChange={e=>{const file=e.target.files[0];e.target.value="";pick(file);}}/><label className="btn focus-file" htmlFor="screen-file"><span className="upload-glyph"><ResearchIcon name="upload" size={25}/></span><strong>{dragging?"Drop your file to import":"Choose a CSV, TSV or Excel file"}</strong><small>or drop a file here · up to 15 MB</small></label></div>
+        {importBlocked?<div className="screen-form"><p role={importState.error?"alert":"status"}>{importState.error?importState.file+": "+importState.error:"Reading "+importState.file+"…"}</p><button className="btn" onClick={clearFile}>{importState.error?"Dismiss file":"Cancel import"}</button></div>:Object.keys(sheets).length>0?<div className="screen-form"><span className="vs">Selected file: {importState.file}</span>
           <label>Worksheet<select value={sheet} onChange={e=>choose(sheets,e.target.value)}>{sheetsInfo.length>1&&<option value={ALL_SHEETS}>All data worksheets ({sheetsInfo.length})</option>}{Object.keys(sheets).map(n=><option key={n}>{n}</option>)}</select></label>
           {sheet===ALL_SHEETS?<p className="vs">{sheetsInfo.map(info=>`${info.name.trim()} — ${number(info.valid)} websites`).join(" · ")}</p>:<><label>Website column<select value={column} onChange={e=>setColumn(+e.target.value)}>{Array.from({length:Math.max(...rows.slice(0,10).map(r=>r.length),1)},(_,i)=><option key={i} value={i}>{header?String(rows[0]?.[i]||"Column "+(i+1)):"Column "+(i+1)}</option>)}</select></label>
           <label><input type="checkbox" checked={header} onChange={e=>setHeader(e.target.checked)}/> First row contains headers</label></>}
-          <button className="btn" onClick={()=>{setSheets({});setSheet("");}}>Clear file</button>
+          <button className="btn" disabled={busy} onClick={clearFile}>Clear file</button>
         </div>:<><label htmlFor="website-addresses" className="paste-label">Or paste website addresses</label><textarea id="website-addresses" aria-label="Website addresses" rows={8} value={pasted} onChange={e=>setPasted(e.target.value)} placeholder={"example.com\nhttps://another-company.com"}/></>}
-        <div className="screen-preview"><b>{number(preview.urls.length)} valid websites</b><span>{number(preview.dup)} {preview.dup===1?"duplicate":"duplicates"} · {number(preview.bad)} invalid</span></div>
+        <div className="screen-preview" aria-live="polite"><b>{number(preview.urls.length)} valid websites</b><span>{number(preview.dup)} {preview.dup===1?"duplicate":"duplicates"} · {number(preview.bad)} invalid</span></div>
+        {(preview.bad>0||preview.dup>0)&&<details className="focus-advanced"><summary>Review skipped entries</summary>
+          {preview.bad>0&&<p>Invalid addresses ({number(preview.bad)}), for example: {preview.samples.invalid.join(", ")}.</p>}
+          {preview.dup>0&&<p>Repeated domains ({number(preview.dup)}), for example: {preview.samples.duplicates.join(", ")}. Each domain is screened once.</p>}
+        </details>}
         {preview.urls.slice(0,5).map(u=><div className="screen-url" key={u}>{u}</div>)}
         {preview.urls.length>5&&<small className="vs">And {number(preview.urls.length-5)} more</small>}
         {raw.length>MAX_URLS&&<p role="alert">A job can contain up to {number(MAX_URLS)} website addresses.</p>}
@@ -112,7 +143,8 @@ function Input({onCreate,onCancel,aiAvailable,initial,resource}){
           <h3>Export fields</h3>
           <div className="screen-fields">{FIELDS.map(([k,t])=><label key={k}><input type="checkbox" checked={fields.includes(k)} onChange={e=>setFields(e.target.checked?[...fields,k]:fields.filter(x=>x!==k))}/>{t}</label>)}</div>
         </details>
-        <button className="btn pri focus-submit" disabled={busy||!preview.urls.length||raw.length>MAX_URLS||!fields.length} onClick={submit}>{busy?"Creating…":"Screen "+number(preview.urls.length)+" websites"}</button>
+        {available!==null&&preview.urls.length>available&&<p className="focus-notice" role="status">This batch has {number(preview.urls.length)} unique sites, but only {number(available)} scan attempts remain under the current daily and monthly limits. Sites not covered stay queued. Retries count; reused results need no new scan.</p>}
+        <button className="btn pri focus-submit" disabled={busy||importBlocked||!preview.urls.length||raw.length>MAX_URLS||!fields.length} onClick={submit}>{busy?"Creating…":"Screen "+number(preview.urls.length)+" websites"}</button>
         {msg&&<p role="alert">{msg}</p>}
       </section>
     </div>
@@ -215,42 +247,34 @@ export default function Jobs({permissions=[],initialView="jobs",onViewChange}){
   const refresh=useCallback(()=>setRevision(x=>x+1),[]);
   const closeEvidence=useCallback(()=>setEvidence(null),[]);
   const queryKey=useMemo(()=>new URLSearchParams({id,view,resultPage:String(page),...Object.fromEntries(Object.entries(filters).map(([k,v])=>[k,String(v)]))}).toString(),[id,view,page,filters]);
+  const [loadError,setLoadError]=useState("");
   useEffect(()=>{
     if(id||view!=="jobs")return;
-    let active=true,fetching=false,blocked=false;
-    const controller=new AbortController();
-    async function load(){
-      if(fetching||document.hidden||blocked)return;
-      fetching=true;
-      try{
-        const data=await api("/api/jobs?"+new URLSearchParams({jobsPage:String(jobsPage)}),{signal:controller.signal});
-        if(active){setWorkerReview(Boolean(data.workerReview));setJobs(data.jobs||[]);setJobsMeta({page:data.page||0,total:data.total??data.jobs?.length??0,pageSize:data.pageSize||50});setResource(data.resource||null);setAiAvailable(Boolean(data.aiConfigured));setLoading(false);}
-      }catch(e){if(active&&e.name!=="AbortError"){setMsg(e.message);if(e.status===429||e.status===503)blocked=true;setLoading(false);}}finally{fetching=false;}
-    }
-    load();const interval=setInterval(load,60000);
-    return()=>{active=false;controller.abort();clearInterval(interval);};
+    return watchVisiblePage({
+      interval:60000,
+      read:signal=>api("/api/jobs?"+new URLSearchParams({jobsPage:String(jobsPage)}),{signal}),
+      apply:data=>{
+        setWorkerReview(Boolean(data.workerReview));setJobs(data.jobs||[]);setJobsMeta({page:data.page||0,total:data.total??data.jobs?.length??0,pageSize:data.pageSize||50});
+        setResource(data.resource||null);setAiAvailable(Boolean(data.aiConfigured));setLoadError("");setLoading(false);
+        return queueIsActive(data);
+      },fail:e=>{setLoadError(e.message);setLoading(false);}
+    });
   },[id,revision,view,jobsPage]);
   useEffect(()=>{
     if(!id)return;
-    let active=true,fetching=false,complete=false,blocked=false;
-    const controller=new AbortController();
-    async function load(){
-      if(fetching||document.hidden||complete||blocked)return;
-      fetching=true;
-      try{
-        const data=await api("/api/jobs?"+queryKey,{signal:controller.signal});
-        if(active){setDetail(data);setLoadedQuery(queryKey);complete=!data.counts?.waiting;blocked=Boolean(data.resource&&!data.resource.canScan);}
-      }catch(e){if(active&&e.name!=="AbortError"){setMsg(e.message);if(e.status===429||e.status===503)blocked=true;}}finally{fetching=false;}
-    }
-    const delay=setTimeout(load,350);const interval=setInterval(load,20000);
-    return()=>{active=false;clearTimeout(delay);controller.abort();clearInterval(interval);};
+    return watchVisiblePage({
+      interval:20000,debounce:350,
+      read:signal=>api("/api/jobs?"+queryKey,{signal}),
+      apply:data=>{setDetail(data);setLoadedQuery(queryKey);setLoadError("");return jobIsActive(data);},
+      fail:e=>setLoadError(e.message)
+    });
   },[id,queryKey,revision]);
 
   const changeFilter=(key,value)=>{setFilters(f=>({...f,[key]:value,...(key==="failure"&&value?{category:"FAILED"}:key==="category"&&value!=="FAILED"?{failure:""}:{})}));setPage(0);};
   const changeView=tab=>{setView(tab);onViewChange?.(tab);setFilters(FILTERS);setPage(0);setEvidence(null);};
-  const select=jobId=>{setId(jobId);setDetail(null);changeView("results");};
+  const select=jobId=>{setLoadError("");setMsg("");setId(jobId);setDetail(null);changeView("results");};
   const create=(prefill=null)=>{setId("");setDetail(null);setInitial(prefill);changeView("new");setMsg("");};
-  const back=()=>{setId("");setDetail(null);changeView("jobs");setMsg("");setCatalogEvidence(null);};
+  const back=()=>{setLoadError("");setId("");setDetail(null);changeView("jobs");setMsg("");setCatalogEvidence(null);};
   const closeCatalogEvidence=useCallback(()=>setCatalogEvidence(null),[]);
   async function updateCatalogStage(jobId,url,value){try{setCatalogError("");await post({action:"stage",id:jobId,url,stage:value});refresh();}catch(e){setCatalogError(e.message);}}
   async function openCatalogEvidence(jobId,url){try{setCatalogError("");const data=await api("/api/jobs?"+new URLSearchParams({id:jobId,task:url}));setCatalogEvidence(data);}catch(e){setCatalogError(e.message);}}
@@ -274,13 +298,14 @@ export default function Jobs({permissions=[],initialView="jobs",onViewChange}){
 
   if(view==="catalog")return <>{catalogError&&<p role="alert">{catalogError}</p>}<LeadDirectory permissions={permissions} revision={revision} onBack={back} onOpenJob={select} onEvidence={openCatalogEvidence} onStage={updateCatalogStage}/>{catalogEvidence&&<Evidence key={catalogEvidence.job.id+catalogEvidence.row.url} id={catalogEvidence.job.id} row={catalogEvidence.row} job={catalogEvidence.job} workerReview={catalogEvidence.workerReview} canScan={canScan} canReview={canReview} onClose={closeCatalogEvidence} onReview={()=>{closeCatalogEvidence();refresh();}} onRescan={next=>{closeCatalogEvidence();select(next);refresh();}}/>}</>;
   if(view==="new"&&canScan)return <Input resource={resource} key={initial?.name||"new"} initial={initial} aiAvailable={aiAvailable} onCancel={back} onCreate={(jobId,message)=>{select(jobId);setMsg(message);refresh();}}/>;
-  if(view==="jobs")return <JobOverview jobs={jobs} meta={jobsMeta} resource={resource} loading={loading} message={msg} canScan={canScan} onCreate={()=>create()} onRefresh={refresh} onSelect={select} onCatalog={()=>{setId("");changeView("catalog");}} onPage={setJobsPage} JobStatus={JobStatus}/>;
+  if(view==="jobs")return <JobOverview jobs={jobs} meta={jobsMeta} resource={resource} loading={loading} message={msg} error={loadError} canScan={canScan} onCreate={()=>create()} onRefresh={refresh} onSelect={select} onCatalog={()=>{setId("");changeView("catalog");}} onPage={setJobsPage} JobStatus={JobStatus}/>;
 
-  if(!detail)return <div className="screen-app"><button className="btn" onClick={back}>Back to jobs</button><p role="status">{msg||"Loading job results…"}</p></div>;
+  if(!detail)return <div className="screen-app"><button className="btn" onClick={back}>Back to jobs</button>{loadError?<p role="alert">{loadError} <button className="btn" onClick={refresh}>Retry loading results</button></p>:<p role="status">{msg||"Loading job results…"}</p>}</div>;
   const allowed=filterCategories(view);
   return <div className="screen-app">
     <button className="btn focus-back" onClick={back}>← All jobs</button>
     <div className="screen-toolbar focus-heading"><div><h1>{detail.job.name}</h1><div className="focus-job-meta"><JobStatus state={detail.state}/><span>{detail.job.total} websites · Depth {detail.job.depth}</span></div></div><div className="bar"><button className="btn" onClick={refresh}>Refresh</button>{canScan&&<button className="btn pri" onClick={()=>create()}>New job</button>}</div></div>
+    {loadError&&<p role="alert" className="focus-notice">{loadError} <button className="btn" onClick={refresh}>Retry loading results</button></p>}
     {msg&&<p className="focus-notice" role="status">{msg}</p>}
     <section className="card screen-panel focus-progress-panel">
       {detail.resource&&!detail.resource.canScan&&<p className="focus-notice">{detail.resource.blocked.join("; ")}. Queued websites remain saved.</p>}
@@ -292,14 +317,14 @@ export default function Jobs({permissions=[],initialView="jobs",onViewChange}){
     </section>
     <div className="focus-tabbar" aria-label="Job results views">{[["results","All results",detail.job.total],["review","Review",detail.counts.unverified+detail.counts.failed],["events","Event leads",detail.metrics?.discoveredSites||0],["sales","Verified leads",detail.metrics?.verifiedLeads??detail.counts.organizer]].map(([tab,title,count])=><button className={view===tab?"active":""} aria-label={title+" "+count} aria-pressed={view===tab} key={tab} onClick={()=>changeView(tab)}>{title} <small>{number(count)}</small></button>)}</div>
     <section className="card screen-panel focus-result-panel">
-      <div className="screen-toolbar"><div><h2>{view==="sales"?"Verified leads: confirmed or keyword-qualified":view==="review"?"Review queue":view==="events"?"Discovered event leads":"Job results"}</h2><span className="vs">{ready?number(totalMatching)+" matching websites":"Loading results…"}</span></div>{canExport&&<ExportControl key={view} id={id} view={view}/>}</div>
+      <div className="screen-toolbar"><div><h2>{view==="sales"?"Verified leads: confirmed or keyword-qualified":view==="review"?"Review queue":view==="events"?"Discovered event leads":"Job results"}</h2><span className="vs">{ready?number(totalMatching)+" matching websites":loadError?"Results unavailable":"Loading results…"}</span></div>{canExport&&<ExportControl key={view} id={id} view={view}/>}</div>
       {view==="sales"&&<p className="focus-notice">Confirmed organisers are backed by ownership evidence. Keyword-qualified leads match the requested event phrases; review ownership before outreach.</p>}
       {view==="events"&&<p className="focus-notice">Event leads are separate from verified organiser sales leads. Check the event source and ownership before outreach. Export one row per discovered event.</p>}
       {view==="review"&&<div className="focus-notice focus-review-actions"><span>Ranked by evidence-based review priority, not classification confidence. Open View to check sources. {workerReview?"Choose Rescan with AI review for an undecided site. ":""}Retry failed sites separately.</span><div className="bar">{canScan&&detail.counts.unverified>0&&Number(detail.job.depth)<3&&<button className="btn" disabled={busy} onClick={()=>retry("NULL")}>Screen unverified at next depth</button>}{canScan&&detail.counts.failed>0&&<button className="btn" disabled={busy} onClick={()=>retry("FAILED")}>{filters.failure?"Retry matching failures":"Retry failed websites"}</button>}</div></div>}
       <div className="screen-filters focus-filters"><input aria-label="Search company or website" placeholder={view==="events"?"Search event, company or website":"Search company or website"} value={filters.search} onChange={e=>changeFilter("search",e.target.value)}/>{allowed.length>1&&<select aria-label="Classification" value={filters.category} onChange={e=>changeFilter("category",e.target.value)}>{allowed.map(c=><option key={c} value={c}>{STATUS[c]||c}</option>)}</select>}{view==="review"&&<select aria-label="Failure reason" value={filters.failure} onChange={e=>changeFilter("failure",e.target.value)}><option value="">All failure reasons</option>{Object.entries(FAILURE_CATEGORIES).map(([value,title])=><option key={value} value={value}>{title}</option>)}</select>}{view==="sales"&&filters.category!=="KEYWORD"&&<select aria-label="Sales stage filter" value={filters.stage} onChange={e=>changeFilter("stage",e.target.value)}><option value="">All sales stages</option>{STAGES.map(stage=><option key={stage}>{stage}</option>)}</select>}<label><input type="checkbox" checked={filters.contacts} onChange={e=>changeFilter("contacts",e.target.checked)}/> With contact</label><label><input type="checkbox" checked={filters.upcoming} onChange={e=>changeFilter("upcoming",e.target.checked)}/> Upcoming events</label><button className="btn" onClick={()=>{setFilters(FILTERS);setPage(0);}}>Reset</button></div>
       <details className="focus-advanced focus-filter-details"><summary>More filters</summary><div className="screen-filters"><input aria-label="Location" placeholder="Office or event location" value={filters.geo} onChange={e=>changeFilter("geo",e.target.value)}/><input aria-label="Event category" placeholder="Event category" value={filters.event} onChange={e=>changeFilter("event",e.target.value)}/><input type="number" min="0" max="100" aria-label="Minimum ICP score" placeholder="Min ICP score" value={filters.minScore} onChange={e=>changeFilter("minScore",e.target.value)}/><input type="number" min="0" max="100" aria-label="Minimum confidence" placeholder="Min confidence" value={filters.minConfidence} onChange={e=>changeFilter("minConfidence",e.target.value)}/></div></details>
       <div className="screen-table-scroll"><table className="screen-table focus-results"><thead><tr>{["Company / website","Classification","Business contact",view==="events"?"Discovered event & location":"Upcoming event & location",view==="review"?"Review priority":"ICP",view==="sales"?"Stage and next action":"Reason","Evidence"].map(t=><th scope="col" key={t}>{t}</th>)}</tr></thead><tbody>{results.map(row=><tr key={row.url}><td><b>{row.r?.fields?.company||row.r?.fields?.organiser||row.url}</b><small><a href={row.url} target="_blank" rel="noreferrer">{row.url}</a></small></td><td><Status row={row}/></td><td>{row.r?.fields?.email||"—"}<small>{row.r?.fields?.phone}</small></td><td><ResultEventCell row={row} view={view}/></td><td>{view==="review"?<ReviewPriorityCell row={row}/>:<>{row.r?.score??"—"}<small>Confidence {row.r?.confidence??"—"}</small></>}</td><td>{view==="sales"&&label(row)==="TRUE"?<><select aria-label={"Sales stage for "+row.url} disabled={!canReview} value={row.r?.stage||"New"} onChange={e=>stage(row,e.target.value)}>{STAGES.map(t=><option key={t}>{t}</option>)}</select><small>{row.r?.fields?.email||row.r?.fields?.phone?"Review business contact and prepare outreach":"Find an organiser contact before outreach"}</small><small>{row.r?.upcomingEvents?.length?"Explore registration and matchmaking fit":"Confirm upcoming event fit"}</small></>:view==="sales"&&keywordMatched(row)?<><b>Review ownership before outreach</b><small>{row.r.keywordQualification.matches.map(m=>m.keyword).join(", ")}</small></>:row.r?.reason||row.error||({running:"Scanning",retry:"Waiting to retry",cancelled:"Cancelled"}[row.status]||"Waiting for worker")}</td><td><button className="btn" onClick={()=>setEvidence(row)}>{workerReview&&row.status==="done"&&row.r?.organizer==null?"View · AI review":"View"}</button></td></tr>)}</tbody></table></div>
-      {!ready&&<div className="focus-empty"><p role="status" className="vs">Loading matching results…</p></div>}{ready&&results.length===0&&<div className="focus-empty"><p className="vs">{view==="review"?"No unresolved or failed websites match.":view==="sales"?"Confirmed organisers and keyword-qualified websites appear here after screening.":view==="events"?"No source-backed event leads match this filter.":"No matching results."}</p></div>}
+      {!ready&&!loadError&&<div className="focus-empty"><p role="status" className="vs">Loading matching results…</p></div>}{ready&&results.length===0&&<div className="focus-empty"><p className="vs">{view==="review"?"No unresolved or failed websites match.":view==="sales"?"Confirmed organisers and keyword-qualified websites appear here after screening.":view==="events"?"No source-backed event leads match this filter.":"No matching results."}</p></div>}
       {ready&&pageCount>1&&<div className="screen-toolbar focus-pagination"><button className="btn" disabled={!currentPage} onClick={()=>setPage(currentPage-1)}>Previous</button><span>Page {currentPage+1} of {pageCount}</span><button className="btn" disabled={currentPage+1>=pageCount} onClick={()=>setPage(currentPage+1)}>Next</button></div>}
     </section>
     {evidence&&<Evidence key={id+evidence.url} id={id} row={evidence} workerReview={workerReview} canScan={canScan} canReview={canReview} job={detail.job} onRescan={next=>{select(next);setMsg("Single-site scan saved. Original results preserved.");refresh();}} onClose={closeEvidence} onReview={()=>{setEvidence(null);refresh();}}/>}

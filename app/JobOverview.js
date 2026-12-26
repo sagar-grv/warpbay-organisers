@@ -31,7 +31,7 @@ function Capacity({resource}){
   <div className="capacity-note"><ResearchIcon name="info" size={15}/><span>{resource.canScan?"Shared free-resource budget. Resets at midnight UTC.":"Queued sites are retained until resource limits permit processing."}</span></div>
  </section>
 }
-export default function JobOverview({jobs,meta,resource,loading,message,canScan,onCreate,onRefresh,onSelect,onCatalog,onPage,JobStatus}){
+export default function JobOverview({jobs,meta,resource,loading,message,error,canScan,onCreate,onRefresh,onSelect,onCatalog,onPage,JobStatus}){
  const [search,setSearch]=useState(""),[status,setStatus]=useState("all");
  const shown=useMemo(()=>jobs.filter(j=>(status==="all"||j.state===status)&&(!search.trim()||j.name.toLowerCase().includes(search.trim().toLowerCase()))),[jobs,search,status]);
  const outcome=GROUPS.map(([key,title,tone])=>({key,title,tone,count:jobs.reduce((sum,j)=>sum+count(j.counts?.[key]),0)}));
@@ -44,6 +44,7 @@ export default function JobOverview({jobs,meta,resource,loading,message,canScan,
    <div><div className="eyebrow">Lead intelligence / Research</div><h1>Screening jobs</h1><p>Monitor every screening batch and take action on qualified results.</p></div>
    <div className="heading-actions"><button className="btn util-button" onClick={onRefresh}><ResearchIcon name="refresh"/>Refresh</button>{canScan&&<button className="btn pri" onClick={onCreate}><ResearchIcon name="plus"/>New job</button>}</div>
   </header>
+  {error&&<p className="focus-notice" role="alert">{error} <button className="btn" onClick={onRefresh}>Retry loading jobs</button></p>}
   {message&&<p className="focus-notice" role="status">{message}</p>}
   <div className="overview-composition">
    <section className="outcomes-panel studio-outcomes" aria-label="Screening outcomes for current job page">
@@ -66,7 +67,7 @@ export default function JobOverview({jobs,meta,resource,loading,message,canScan,
      <span className="queue-name"><span className="queue-icon"><ResearchIcon name="batch"/></span><span><b>{j.name}</b><small>Depth {j.depth} · {n(j.total)} websites</small></span></span>
      <span className="queue-created" title={String(j.at||"")}>{date(j.at)}</span><span className="queue-progress"><span><b>{n(j.total-(j.counts?.waiting||0))}</b> / {n(j.total)}</span><progress aria-label="Job progress" max={j.total||1} value={j.total-(j.counts?.waiting||0)}/></span>
      <span className="queue-confirmed"><b>{n(j.counts?.organizer)}</b></span><JobStatus state={j.state}/><span className="queue-arrow"><ResearchIcon name="arrow"/></span>
-    </button>):<div className="queue-empty">
+    </button>):error&&!jobs.length?<p className="queue-empty">Job list unavailable. Retry to load your screening history.</p>:<div className="queue-empty">
       <span className="queue-empty-icon"><ResearchIcon name="batch" size={26}/></span><h3>{jobs.length?"No jobs match your filters":"No screening jobs yet"}</h3><p>{jobs.length?"Try a different search or status.":"Start with a list of event websites. The crawler checks each site, then you can review source evidence and export qualified leads."}</p>
       {jobs.length?<button className="btn" onClick={()=>{setSearch("");setStatus("all");}}>Clear filters</button>:canScan?<button className="btn pri" onClick={onCreate}><ResearchIcon name="plus"/>Create first job</button>:<span className="muted">Ask an operator to start the first scan.</span>}
       {!jobs.length&&<div className="empty-process"><span><b>1</b> Import websites</span><ResearchIcon name="arrow" size={14}/><span><b>2</b> Screen & review</span><ResearchIcon name="arrow" size={14}/><span><b>3</b> Export leads</span></div>}
