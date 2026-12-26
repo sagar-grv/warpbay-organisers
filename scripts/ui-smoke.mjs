@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
-import {mkdtemp,mkdir} from "node:fs/promises";
+import {mkdtemp,mkdir,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import path from "node:path";
 import puppeteer from "puppeteer-core";
@@ -50,8 +50,8 @@ try{
  // Selecting the exact same workbook after clearing must work. The browser
  // entry point must still combine valid worksheets in a real .xlsx upload.
  const wb=XLSX.utils.book_new();for(const [sheet,url] of [["West","west.test"],["East","east.test"]])XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["Company","Website"],[sheet,url]]),sheet);
- const filePath=path.join(dir,"regions.xlsx");XLSX.writeFile(wb,filePath);
- for(const repeat of [false,true]){
+ const filePath=path.join(dir,"regions.xlsx");await writeFile(filePath,XLSX.write(wb,{type:"buffer",bookType:"xlsx"}));
+ for(let n=0;n<2;n++){
    await (await page.$("#screen-file")).uploadFile(filePath);await check(()=>document.body.innerText.includes("Selected file: regions.xlsx")&&document.body.innerText.includes("2 valid websites"));
    assert(await page.$eval(".screen-form",el=>el.innerText.includes("All data worksheets (2)")));await click("Clear file");
    await page.waitForSelector("#website-addresses");

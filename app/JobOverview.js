@@ -28,7 +28,7 @@ function Capacity({resource}){
   <div className="section-title"><h2>Processing capacity</h2><span className={"live-label "+(resource.canScan?"good":"warning")}><i/>{resource.canScan?"Available":"Paused"}</span></div>
   <div className="capacity-primary"><strong className="metric-value">{n(Math.max(0,(meters[0][2]||0)-(meters[0][1]||0)))}</strong><span>attempts remaining today</span></div>
   {meters.map(([label,used,limit])=><div className="capacity-meter" key={label}><div><span>{label}</span><b>{n(used)} <small>/ {n(limit)}</small></b></div><progress aria-label={label+" usage"} max={limit||1} value={used||0}/></div>)}
-  <div className="capacity-note"><ResearchIcon name="info" size={15}/><span>{resource.canScan?"Shared free-resource budget. Resets at midnight UTC.":"Queued sites are retained until resource limits permit processing."}</span></div>
+  <div className="capacity-note"><ResearchIcon name="info" size={15}/><span>{resource.canScan?"Daily resets at 00:00 UTC; monthly on the first.":"Queued sites are retained. Use Refresh to check capacity."}</span></div>
  </section>
 }
 export default function JobOverview({jobs,meta,resource,loading,message,error,canScan,onCreate,onRefresh,onSelect,onCatalog,onPage,JobStatus}){
@@ -59,7 +59,7 @@ export default function JobOverview({jobs,meta,resource,loading,message,error,ca
    <Capacity resource={resource}/>
   </div>
   <section className="queue-panel">
-   <div className="queue-heading"><div><h2>Job queue <span className="count-label">{n(meta.total)}</span></h2><p>Review results and processing history.</p></div><span className="studio-page">Page {meta.page+1} of {pages}</span></div>
+   <div className="queue-heading"><div><h2>Job queue <span className="count-label">{n(meta.total)}</span></h2><p>Active jobs update automatically. Use Refresh to check an idle queue.</p></div><span className="studio-page">Page {meta.page+1} of {pages}</span></div>
    <div className="queue-filters"><label className="queue-search"><ResearchIcon name="search"/><input aria-label="Search jobs on this page" placeholder="Search jobs on this page" value={search} onChange={e=>setSearch(e.target.value)}/></label><select aria-label="Filter jobs on this page" value={status} onChange={e=>setStatus(e.target.value)}>{STATES.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>{(search||status!=="all")&&<button className="text-action" onClick={()=>{setSearch("");setStatus("all");}}>Clear filters</button>}<span className="queue-filter-count">{n(shown.length)} {shown.length===1?"job":"jobs"}</span></div>
    <div className="queue-table">
     <div className="queue-table-head" aria-hidden="true"><span>Batch</span><span>Created</span><span>Progress</span><span>Confirmed</span><span>Status</span><span/></div>

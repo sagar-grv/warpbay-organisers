@@ -9,10 +9,11 @@ Use Node.js 22 from the project root:
 ```powershell
 npm ci
 npm test
+npm run lint
 npm run build
 ```
 
-GitHub Actions runs the same tests and production build for `main` and the lead-intelligence preview branch. A green build verifies code and packaging; it does not verify live website access, database configuration or organiser accuracy.
+GitHub Actions runs tests, lint and a production build. Pull requests from `studio/` branches additionally open the built app in a browser, sign in to an isolated SQLite fixture, exercise the import/review/directory/admin flows and check responsive layouts. That smoke test does not contact production or crawl the fixture websites. A green build verifies code and packaging; it does not verify live website access, database configuration or organiser accuracy.
 
 ## 2. Local end-to-end smoke test
 
@@ -30,7 +31,7 @@ npm run worker
 
 Open `http://localhost:3000`, sign in, and create a small job using `examples/upload-sample.csv`. Check that:
 
-1. Duplicate websites are collapsed and invalid URLs are reported.
+1. Import a comma-, semicolon- or tab-separated list (or a multi-sheet Excel workbook). Compare the unique-domain count with the preview, expand **Review skipped entries**, and check the examples. Replace the file with an invalid file and confirm **Screen** is disabled; dismiss it and reselect the correct file. Nothing is queued until you press **Screen**.
 2. Job progress changes from queued to completed or failed.
 3. Results show evidence URLs and the reason for the classification.
 4. A failed crawl stays in **Failed** and does not become **Not organiser**.
@@ -77,11 +78,11 @@ The AI pilot is a measured experiment, not a guarantee of 80–90% recall. Keep 
 
 ## 5. Hosted preview and worker
 
-The additive singleton worker lease migration is applied to the existing WarpBay Supabase database, with RLS and the restricted role's function grants verified. The Vercel preview still needs its restricted `SCREEN_DATABASE_URL` and preview environment variables; the local CLI has no Vercel token. The scheduled worker also requires a Cloud Run project, secrets and service accounts. Follow [preview setup](PREVIEW_DEPLOYMENT.md) and [the Cloud Run worker guide](CLOUD_RUN_WORKER.md) after Vercel's database connection is configured.
+For the Vercel deployment, the hosted screening worker uses GitHub Actions, separate from the laptop. See [architecture and free-resource limits](ARCHITECTURE.md). Cloud Run is an alternative, not a prerequisite. Keep preview data isolated; a successful UI test with synthetic inputs is not a production scan.
 
 On a disposable test job, verify that two scheduled triggers do not start two active crawlers, task claims remain unique, a worker crash is recovered after task lease expiry, and pause/cancel are respected. Confirm evidence and result pages load in the app, then repeat with the laptop worker stopped. Do not use a production job for crash or concurrency testing.
 
 ## Current measured status
 
-The latest non-AI full ICP baseline is 1,310 unique domains, 85.64% provisional reference precision and 46.13% provisional reference recall. The same-evidence rules comparison is still below the requested recall target. The AI provider pilot and hosted worker have not been verified yet.
+See the [quality baseline](QUALITY_IMPROVEMENT.md) for the current saved-evidence rules replay: 83.96% precision and 46.73% recall against provisional labels. An import or UI fix does not change the classifier or establish a new accuracy result.
 

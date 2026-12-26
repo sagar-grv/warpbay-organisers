@@ -143,7 +143,7 @@ function Input({onCreate,onCancel,aiAvailable,initial,resource}){
           <h3>Export fields</h3>
           <div className="screen-fields">{FIELDS.map(([k,t])=><label key={k}><input type="checkbox" checked={fields.includes(k)} onChange={e=>setFields(e.target.checked?[...fields,k]:fields.filter(x=>x!==k))}/>{t}</label>)}</div>
         </details>
-        {available!==null&&preview.urls.length>available&&<p className="focus-notice" role="status">This batch has {number(preview.urls.length)} unique sites, but only {number(available)} scan attempts remain under the current daily and monthly limits. Sites not covered stay queued. Retries count; reused results need no new scan.</p>}
+        {available!==null&&preview.urls.length>available&&<p className="focus-notice" role="status">This batch has {number(preview.urls.length)} unique sites, but only {number(available)} scan attempts remain under the current daily and monthly limits. If accepted, sites beyond the available budget stay queued. Retries count; reused results need no new scan.</p>}
         <button className="btn pri focus-submit" disabled={busy||importBlocked||!preview.urls.length||raw.length>MAX_URLS||!fields.length} onClick={submit}>{busy?"Creating…":"Screen "+number(preview.urls.length)+" websites"}</button>
         {msg&&<p role="alert">{msg}</p>}
       </section>
@@ -308,7 +308,8 @@ export default function Jobs({permissions=[],initialView="jobs",onViewChange}){
     {loadError&&<p role="alert" className="focus-notice">{loadError} <button className="btn" onClick={refresh}>Retry loading results</button></p>}
     {msg&&<p className="focus-notice" role="status">{msg}</p>}
     <section className="card screen-panel focus-progress-panel">
-      {detail.resource&&!detail.resource.canScan&&<p className="focus-notice">{detail.resource.blocked.join("; ")}. Queued websites remain saved.</p>}
+      {detail.resource&&!detail.resource.canScan&&<p className="focus-notice">{detail.resource.blocked.join("; ")}. Queued websites remain saved. Use Refresh after the limit clears.</p>}
+      {detail.state==="paused"&&<p className="focus-notice">This job is paused. Refresh after it resumes to see new results.</p>}
       {detail.state==="queued"&&detail.resource?.canScan!==false&&<details><summary>Waiting for a worker to pick up websites</summary><p>No active task lease has been detected yet. {detail.worker?.externalWorker?"The separate worker must pick up the job. ":""}If it stays queued, use the hosted scan workflow with job ID <code>{id}</code>.</p>{canScan&&(detail.worker?.canDispatch?<button className="btn" disabled={busy} onClick={()=>action("start")}>Request hosted worker</button>:<a href="https://github.com/sagar-grv/warpbay-organisers/actions/workflows/scan.yml" target="_blank" rel="noreferrer">Open operator scan workflow</a>)}</details>}
       <progress className="screen-wide" aria-label="Screening progress" max={detail.job.total||1} value={detail.job.total-detail.counts.waiting}/>
       <div className="screen-toolbar"><span className="vs">{number(detail.job.total-detail.counts.waiting)} of {number(detail.job.total)} processed or cancelled · {number(detail.counts.waiting)} remaining</span>{canScan&&!detail.legacy&&detail.counts.waiting>0&&<div className="bar">{detail.state==="paused"?<button className="btn" disabled={busy} onClick={()=>action("resume")}>Resume</button>:<button className="btn" disabled={busy} onClick={()=>action("pause")}>Pause</button>}<button className="btn" disabled={busy} onClick={()=>action("cancel")}>Cancel</button></div>}</div>

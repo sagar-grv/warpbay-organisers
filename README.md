@@ -4,8 +4,8 @@ WarpBay helps the sales team find genuine event organisers, review the evidence 
 
 ## The main workflow
 
-1. **Create a screening job.** Paste websites or upload a CSV/Excel file. Each job is independent, duplicate URLs are removed, and the default crawl checks the home page plus relevant pages on the same website.
-2. **Review results.** Follow progress, inspect organiser evidence and extracted contact/event details, retry failures, and make human decisions where the website evidence is uncertain.
+1. **Create a screening job.** Paste websites or upload CSV, TSV or Excel. Label the website column `Website` for the most reliable detection. Before you start, review the unique domains, skipped entries and any budget warning. Replacing or clearing a file cannot silently submit the old list. Each job is independent; the default crawl checks the home page plus relevant pages on the same website.
+2. **Review results.** Visible, active batches refresh automatically. Idle, paused or budget-blocked views avoid recurring reads; use Refresh to check again. Follow progress, inspect organiser evidence and extracted contact/event details, retry failures, and make human decisions where the website evidence is uncertain.
 3. **Work verified leads.** Move verified organisers through the sales stages and export the selected results.
 
 The decision is based on evidence from the organiser's own website. External event listings and service-provider claims do not prove that a company organises events. AI can provide a second opinion for ambiguous results when a provider is configured; evidence remains visible for review.
