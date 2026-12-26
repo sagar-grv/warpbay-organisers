@@ -5,9 +5,11 @@ import {watchVisiblePage,queueIsActive,jobIsActive} from "../lib/visible-poll";
 import LeadDirectory from "./LeadDirectory";
 import JobOverview,{ResearchIcon} from "./JobOverview";
 import {worksheetInfo,websiteValues,dataWorksheets} from "../lib/screen-import";
-import {normalize,FIELDS,label,MAX_URLS,RESULT_PAGE_SIZE,RESULT_FILTERS,filterCategories,FAILURE_CATEGORIES,SALES_STAGES,getDiscoveredEvents,priorityScore,keywordMatched} from "../lib/screen-shared";
+import {normalize,FIELDS,FIELD_GROUPS,PRIMARY_FIELDS,label,MAX_URLS,RESULT_PAGE_SIZE,RESULT_FILTERS,filterCategories,FAILURE_CATEGORIES,SALES_STAGES,getDiscoveredEvents,priorityScore,keywordMatched} from "../lib/screen-shared";
 
-const CORE_FIELDS=["company","organiser","website","meta_title","meta_description","description","email","phone","address","country","state","city","event_category","events","event","event_date","event_venue","event_city","event_region","event_country","event_end","event_source","event_history","event_website","domain_match"];
+const CORE_FIELDS=[...PRIMARY_FIELDS,"event_venue","event_city","event_region","event_country","event_website","event_source"];
+const fieldNames=Object.fromEntries(FIELDS);
+const fieldList=keys=>keys.map(k=>fieldNames[k]||k).join(", ");
 const DEPTHS=[[1,"Quick homepage","Fast check. May miss events and contacts on other pages."],[2,"Company and events","Recommended for lead research. Checks contacts, portfolios and event pages."],[3,"Linked sites","Also visits linked sites. External pages cannot prove ownership."]];
 const STATUS={TRUE:"Confirmed organiser",KEYWORD:"Keyword-qualified only",FALSE:"Not an organiser",NULL:"Needs review",FAILED:"Failed",QUEUED:"Queued",RUNNING:"Screening",RETRY:"Retrying",CANCELLED:"Cancelled"};
 const STAGES=SALES_STAGES;
@@ -140,8 +142,8 @@ function Input({onCreate,onCancel,aiAvailable,initial,resource}){
           {!aiAvailable&&<p className="vs">Rules run first. For uncertain sites, open Review → View to check evidence or request AI review when available.</p>}
           {aiAvailable&&<><label>Analysis mode<select value={mode} onChange={e=>setMode(e.target.value)}><option value="hybrid">Hybrid (recommended)</option><option value="rules">Rules only</option><option value="ai">AI-assisted every website</option></select></label>
           <label>Custom screening conditions<textarea rows={3} value={conditions} onChange={e=>setConditions(e.target.value)} placeholder="Optional additional criteria" disabled={mode==="rules"}/></label></>}
-          <h3>Export fields</h3>
-          <div className="screen-fields">{FIELDS.map(([k,t])=><label key={k}><input type="checkbox" checked={fields.includes(k)} onChange={e=>setFields(e.target.checked?[...fields,k]:fields.filter(x=>x!==k))}/>{t}</label>)}</div>
+          <h3>Export fields</h3><p className="vs">Choose export columns. Ownership and evidence checks still run for all scans. Technical fields and optional event history are available below.</p>
+          {FIELD_GROUPS.map(([group,keys])=><div key={group}><h4>{group}</h4><div className="screen-fields">{keys.map(k=><label key={k}><input type="checkbox" checked={fields.includes(k)} onChange={e=>setFields(e.target.checked?[...fields,k]:fields.filter(x=>x!==k))}/>{fieldNames[k]}</label>)}</div></div>)}
         </details>
         {available!==null&&preview.urls.length>available&&<p className="focus-notice" role="status">This batch has {number(preview.urls.length)} unique sites, but only {number(available)} scan attempts remain under the current daily and monthly limits. If accepted, sites beyond the available budget stay queued. Retries count; reused results need no new scan.</p>}
         <button className="btn pri focus-submit" disabled={busy||importBlocked||!preview.urls.length||raw.length>MAX_URLS||!fields.length} onClick={submit}>{busy?"Creating…":"Screen "+number(preview.urls.length)+" websites"}</button>
@@ -184,7 +186,10 @@ function Evidence({id,row,onClose,onReview,job,onRescan,workerReview,canScan,can
     api("/api/jobs?"+new URLSearchParams({id,evidence:row.url}),{signal:controller.signal}).then(data=>{setPages(data.pages||[]);setLoading(false);}).catch(e=>{if(e.name!=="AbortError"){setError(e.message);setLoading(false);}});
     return()=>controller.abort();
   },[id,row.url]);
-  const facts=FIELDS.filter(([k])=>row.r?.fields?.[k]&&!["events","event_history"].includes(k));
+  const facts=FIELDS.filter(([k])=>row.r?.fields?.[k]&&!["events","event_history","domain_match"].includes(k));
+  const coverage=row.r?.dataQuality;
+  const coreGaps=coverage?[...coverage.notFound,...coverage.incomplete].filter(k=>PRIMARY_FIELDS.includes(k)):[];
+  const renderFacts=keys=><div className="screen-fields">{facts.filter(([k])=>keys.includes(k)).map(([k,t])=><label key={k}>{t}<b>{row.r.fields[k]}</b>{row.r?.fieldSources?.[k]&&<small><a href={row.r.fieldSources[k]} target="_blank" rel="noreferrer">Source</a></small>}</label>)}</div>;
   async function review(action){
     setSaving(true);setError("");
     try{await post({action,id,url:row.url,organizer:JSON.parse(classification),reason});onReview();}
@@ -199,13 +204,24 @@ function Evidence({id,row,onClose,onReview,job,onRescan,workerReview,canScan,can
     {row.r?.organizer===null&&row.r?.reviewPriority&&<details className="focus-advanced"><summary>Review priority: {row.r.reviewPriority.band} ({row.r.reviewPriority.score}/100)</summary><p>Ranks candidates for manual review, not organiser confidence.</p>{row.r.reviewPriority.signals.map((signal,i)=><div key={i}>{signal.reason}{signal.source&&/^https?:/i.test(signal.source)&&<> · <a href={signal.source} target="_blank" rel="noreferrer">Source</a></>}</div>)}</details>}
     {row.r?.ai?.calls>0&&<p className="focus-notice">{row.r.ai.failed?"AI unavailable · sources preserved":row.r.ai.unsupported?"AI suggestion withheld · insufficient supporting evidence":"AI review completed · verify the quoted evidence"}</p>}
     {(row.r?.discoveredEvents||row.r?.events)?.length>0&&<section className="event-records"><h3>Discovered events</h3>{(row.r.discoveredEvents||row.r.events).map((event,i)=><article key={i}>
-      <strong>{event.name}</strong>{event.ownershipVerified===false&&<small>Organiser ownership needs review</small>}<small>{[event.timing,event.date,event.endDate].filter(Boolean).join(" · ")}</small>
+      <strong>{event.name}</strong>{event.ownershipVerified===false&&<small>Organiser ownership needs review</small>}<small>{[event.timing,event.date||"Date unconfirmed",event.endDate].filter(Boolean).join(" · ")}</small>
       <div>{[event.venue,event.eventCity,event.eventRegion,event.eventCountry].filter(Boolean).join(", ")||"Location unconfirmed"}</div>
-      {event.organizer&&<div>Organised by {event.organizer}</div>}
+      {event.organizer&&<div>{event.ownershipVerified===true?"Organised by ":"Reported organiser: "}{event.organizer}</div>}{event.eventStatus&&/Event(?:Cancelled|Postponed)/i.test(event.eventStatus)&&<small>{/Cancelled/i.test(event.eventStatus)?"Cancelled":"Postponed"} per published event metadata</small>}
       {event.source&&/^https?:/i.test(event.source)&&<a href={event.source} target="_blank" rel="noreferrer">Event source</a>}
     </article>)}</section>}
-    {facts.length>0&&<><h3>Company and event details</h3><div className="screen-fields">{facts.map(([k,t])=><label key={k}>{t}<b>{row.r.fields[k]}</b>{row.r?.fieldSources?.[k]&&<small><a href={row.r.fieldSources[k]} target="_blank" rel="noreferrer">Source</a></small>}</label>)}</div></>}
-    {row.r?.missing?.length>0&&<p className="vs">Missing fields: {row.r.missing.map(k=>FIELDS.find(f=>f[0]===k)?.[1]||k).join(", ")}</p>}
+    {FIELD_GROUPS.slice(0,2).map(([group,keys])=>facts.some(([k])=>keys.includes(k))&&<section key={group}><h3>{group}</h3>{renderFacts(keys)}</section>)}
+    {facts.some(([k])=>FIELD_GROUPS[2][1].includes(k))&&<details className="focus-advanced"><summary>Technical metadata</summary>{renderFacts(FIELD_GROUPS[2][1])}</details>}
+    {coverage?<section className="focus-notice"><h3>Extraction coverage</h3><p>{coverage.readPages} first-party pages read · {coverage.failedPages} page failures. Values without reliable source evidence stay blank.</p>{coverage.legacyEvidence&&<p>Some source records predate this extraction version. Rescan to apply the new contact and event extraction checks.</p>}
+      {coreGaps.length>0&&<p><b>Core fields needing research:</b> {fieldList(coreGaps)}</p>}
+      {coverage.eventStatus!=="upcoming_found"&&<p>{coverage.eventStatus==="unverified_event"?"A dated event was discovered, but organiser ownership still needs review.":"No confirmed upcoming event was found in this scan. Upcoming-event details may not apply."}</p>}
+      {Number(job.depth)===1&&<p>Homepage-only scan. Contact details may be on deeper pages.</p>}
+      <details className="focus-advanced"><summary>Field-by-field coverage</summary>
+       {coverage.notFound.length>0&&<p><b>Not found in pages read:</b> {fieldList(coverage.notFound)}</p>}
+       {coverage.incomplete.length>0&&<p><b>Incomplete page access:</b> {fieldList(coverage.incomplete)}</p>}
+       {coverage.notApplicable.length>0&&<p><b>Not applicable to available evidence:</b> {fieldList(coverage.notApplicable)}</p>}
+       {coverage.notRequested.length>0&&<p><b>Not selected for export:</b> {fieldList(coverage.notRequested)}</p>}
+      </details>
+    </section>:row.r?.missing?.length>0&&<details className="focus-advanced"><summary>Earlier scan field gaps</summary><p>These are missing from the saved result. A newer scan records why a field is blank.</p><p>{fieldList(row.r.missing)}</p></details>}
     {row.r?.scoreParts&&<details className="focus-advanced"><summary>ICP score breakdown · {row.r.score}/100</summary>
       <p>Measures event evidence and page access at depth {job.depth}. Email and phone do not contribute to this score.</p>
       {Object.entries({upcoming:"Upcoming events with a future date",eventPages:"Pages with recognised events",details:"Event dates and venues",links:"Share of internal pages successfully read"}).map(([k,label])=><div key={k}><b>{row.r.scoreParts[k]}/25</b> · {label}</div>)}
