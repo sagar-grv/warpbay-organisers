@@ -32,3 +32,32 @@ The eight business-requested phrases are useful discovery triggers. They can qua
 5. **Improve review workflow.** Show the supporting excerpt, official source, role conflict, missing fields, event timing and advisory confidence together; allow an authorized reviewer to approve or downgrade with an audit record. Do not replace evidence with a score.
 
 A quality improvement is accepted only when it passes regression tests and the held-out provenance/accuracy checks. No guaranteed accuracy target is claimed from these provisional labels. Keep private benchmark rows and local model weights out of the public repository.
+
+## Scoped ownership correction (v9)
+
+The deployed rules at `b6af3070` previously treated some supporting service descriptions, customer roles, similar-but-different organiser names, editorial registration controls, and customer testimonials as first-party organiser proof. The current rules:
+- distinguish exhibition logistics/stalls/software and customer-role claims from producing an event;
+- require a complete, source-backed named organiser identity, including legitimate legal suffixes;
+- do not auto-confirm ownership from dates and participation CTAs on editorial/client case-study pages;
+- do not let inferred event-edition controls override explicit provider evidence. Direct first-party ownership can still establish a genuine organiser that also provides services;
+- retain all eight keyword signals and complete visible text for event discovery. Explicitly marked testimonial/customer-quote spans are excluded only from ownership matching; compact offsets avoid duplicating page evidence;
+- keep technical DNS failures separate from negative role decisions. A pinned DNS-over-HTTPS lookup now completes asynchronously so unavailable network sockets do not crash the worker.
+
+### Validation and limits
+
+The workbook and Clean Data CSV were accessible privately, but the complete historical 1,310-domain raw page evidence was not. Its short historical snippets (up to 240 characters) lack a complete source trail and cannot certify current ownership. Before obtaining classifier outputs, a deterministic deduplicated 24-domain spot sample was fixed, balanced 6 provisional positives and 6 negatives in each of development and holdout. HTTP-only depth-2 crawling (two simultaneous domains, existing guardrails, no paid resources) was stopped at the predeclared feasibility gate: the first four development sites returned DNS/network access failures and zero readable first-party pages in this environment. Twenty domains were not attempted, including the entire holdout. The initial environment-triggered unhandled socket failure was corrected before the gate completed. No robots, SSRF or access rules were bypassed; no production reads/writes, scans, or AI calls were used. **New real-domain precision and recall cannot be estimated from this run.**
+
+The fixed synthetic ownership regression suite (`tests/fixtures/ownership-scope-cases.mjs`) is deliberately constructed around known attribution failures, not representative real-world ground truth:
+
+| Decision cases | Deployed base | Scoped rules |
+|---|---:|---:|
+| Supported organiser examples confirmed (5) | 5 | 5 |
+| Explicit provider example correctly negative (1) | 1 | 1 |
+| Keyword-only example correctly retained for review (1) | 1 | 1 |
+| Six unsupported ownership promotions correctly retained for review (6) | 0 | 6 |
+
+These are narrowly justified correctness guardrails. They do not prove higher real-world precision/recall or a new percentage accuracy. Keep historical measurements explicitly provisional; replay and manually adjudicate saved full evidence or an authorised held-out live sample when accessible before broader recall/model changes.
+
+### Existing results
+
+No saved result is silently edited or automatically rescanned. Recent reuse accepts conflict-free human decisions or automated results with current rules and complete scoped evidence at the requested depth. Older automated results remain visible, and a freshly submitted site can require a new attempt under the unchanged scan ceilings. An authorized reviewer can use **Re-evaluate stored pages** to apply current text rules without new website requests; older stored text cannot recover omitted HTML testimony/section context, so the evidence UI explains that a fresh scan may be necessary for those checks. Manual reviews and sales stage history are preserved.
