@@ -39,3 +39,9 @@ test("crawl failure remains technical failure and never becomes negative ownersh
  const result=await jobScan("https://network.test/",{depth:1,mode:"rules",render:false,fetchPage:async url=>({url,ok:false,code:0,err:"DNS resolution unavailable (local and HTTPS resolvers failed)"})});
  assert.equal(result.failed,true);assert.equal(result.organizer,undefined);assert.equal(result.errorCategory,"dns");
 });
+test("testimonial event cards and metadata cannot bypass scoped role matching",async()=>{
+ const url="https://quotes.test/";
+ const html='<title>Example</title><meta property="og:site_name" content="Example"><section class="testimonials"><h2>Our Events</h2><article><h3>Manufacturing Summit</h3><time datetime="2099-01-01">January</time><a href="/register">Register Now</a></article><script type="application/ld+json">'+JSON.stringify({"@type":"Event",name:"Technology Expo",startDate:"2099-01-02",organizer:{"@type":"Organization",name:"Example",url}})+'</script></section>';
+ const result=await jobScan(url,{depth:1,render:false,mode:"rules",fetchPage:async u=>({url:u,ok:true,code:200,html})});
+ assert.equal(result.organizer,null);assert.equal(result.keywordQualification.matched,true);assert.ok(result.discoveredEvents.every(e=>!e.ownershipVerified));assert.equal(result.upcomingEvents.length,0);
+});
