@@ -47,7 +47,7 @@ test("event buttons alone cannot verify a directory",()=>{
 test("each event link can lead to first-party evidence",async()=>{
  await Promise.all(phrases.map(async(label,i)=>{
    const origin="https://sample"+i+".test/";
-   const result=await screenCrawl(origin,{depth:2,render:false,fetchPage:async u=>({ok:true,url:u,html:u===origin?'<a href="/go">'+label+"</a>":"<h1>We organise exhibitions</h1>"})});
+   const result=await screenCrawl(origin,{depth:2,renderEnabled:false,fetchPage:async u=>({ok:true,url:u,html:u===origin?'<a href="/go">'+label+"</a>":"<h1>We organise exhibitions</h1>"})});
    assert.ok(result.pages.some(p=>p.url===origin+"go"),label);
  }));
 });
@@ -61,7 +61,7 @@ test("labelled legal and contact fields do not confer event ownership",()=>{
  const {fields}=combineEvidence([contact,legal]);
  assert.equal(fields.company,"Example Labs Private Limited");
  assert.equal(fields.city,"Pune");assert.equal(fields.country,"India");
- assert.equal(fields.phone,"+91-0000000000");assert.ok(!fields.email);
+ assert.ok(!fields.phone); // An all-zero placeholder is not a business phone.assert.ok(!fields.email);
  assert.notEqual(classifyRole([contact,legal]).organizer,true);
 });
 test("dated registration cards preserve event discovery without assigning ownership",async()=>{

@@ -24,3 +24,17 @@ test('review prioritises evidence-rich unresolved rows before technical failures
  const p=reviewPriority([{url:e.source,text:'We organise conferences. Register Now 2099',facts:{meta_title:{value:'Manufacturing Summit'}},events:[e]}],{organizer:null,evidence:[]});
  assert.ok(p.score>=30);assert.ok(p.signals.some(x=>x.source===e.source));assert.equal(reviewPriority([],{organizer:true}),null);
 });
+
+test("keyword-only users find dated event leads without ownership promotion; cancelled events are not upcoming",()=>{
+ const event={...e,owned:false,ownershipVerified:false};
+ const row={...unresolved,r:{...unresolved.r,keywordQualification:{matched:true},discoveredEvents:[event],upcomingEvents:[]}};
+ const job={job:{fields:["company"]},rows:[row]};
+ assert.equal(pageResults(job,resultQuery(new URLSearchParams("view=sales&geo=Pune&event=Summit&upcoming=true"))).totalMatching,1);
+ row.r.discoveredEvents=[{...event,eventStatus:"EventCancelled",fieldSources:{eventCity:e.source}}];
+ assert.equal(pageResults(job,resultQuery(new URLSearchParams("view=events&upcoming=true"))).totalMatching,0);
+ assert.equal(pageResults(job,resultQuery(new URLSearchParams("view=sales&upcoming=true"))).totalMatching,0);
+ const table=downloadTable(job,"event_leads");
+ assert.equal(table.rows[0][table.head.indexOf("Timing / published status")],"Cancelled");
+ assert.match(table.rows[0][table.head.indexOf("Event field sources")],/eventCity:/);
+ assert.equal(table.rows[0][table.head.indexOf("Organiser ownership")],"Needs ownership review");
+});

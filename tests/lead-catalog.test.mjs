@@ -76,3 +76,8 @@ test("previously contacted stage survives a later ownership downgrade and reconf
  const confirmed=obs("confirmed",true,{...contact,engine:"human",reviewedAt:"2026-12-24T00:00:00Z"},"2026-12-23T00:00:00Z");
  const [l]=catalog([reviewed,confirmed]);assert.equal(l.stage,"Contacted");assert.equal(l.ready,false);
 });
+
+test("cancelled and postponed records with future dates do not re-enter directory upcoming list",()=>{
+ const events=["EventCancelled","EventPostponed"].map((eventStatus,i)=>({name:"Expo "+i,date:"2099-01-01",source:"https://example.com/",eventStatus,owned:true,timing:"upcoming"}));
+ assert.equal(catalog([obs("cancelled",true,{...contact,discoveredEvents:events})])[0].upcoming.length,0);
+});

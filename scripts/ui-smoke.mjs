@@ -7,11 +7,17 @@ import puppeteer from "puppeteer-core";
 import * as XLSX from "xlsx";
 import {openQueue} from "../lib/screen-queue.js";
 import {FIELDS} from "../lib/screen-shared.js";
+import {jobScan} from "../lib/jobscan.js";
 const dir=await mkdtemp(path.join(tmpdir(),"warpbay-ui-"));const shots=process.env.WB_UI_ARTIFACT_DIR?path.resolve(process.env.WB_UI_ARTIFACT_DIR):dir;await mkdir(shots,{recursive:true});
 const env={...process.env,APP_PASSWORD:"isolated-local-ui-test-only",EMERGENCY_ADMIN_EMAIL:"tester@example.test",ADMIN_EMAILS:"tester@example.test",STORAGE:"local",QUEUE_FILE:path.join(dir,"queue.sqlite"),STORE_FILE:path.join(dir,"store.json"),TABS_FILE:path.join(dir,"tabs.json"),SCREEN_FREE_MODE:"0",GOOGLE_CLIENT_ID:"",SUPABASE_URL:"",SUPABASE_SERVICE_KEY:"",SCREEN_DATABASE_URL:"",VERCEL:"",VERCEL_ENV:"",GITHUB_DISPATCH_TOKEN:"",GOOGLE_SERVICE_ACCOUNT_JSON:"",SHEET_ID:""};
 const q=openQueue(env.QUEUE_FILE);
 const id=q.create({name:"Sample exhibition research",depth:2,mode:"rules",conditions:"",fields:FIELDS.map(([k])=>k),urls:["https://example.test/","https://events.example.test/"]});
-for(const [i,t] of q.claim(2,id).entries()) q.finish(t,{organizer:i===0?true:null,fields:{company:i===0?"Example Exhibitions":"Example Venue",website:t.url,email:"team@example.test",event_city:"Pune"},upcomingEvents:[],reason:"Synthetic UI fixture",score:72,confidence:83,evidence:{pages:[t.url],role:[{role:"organiser",excerpt:"We organise Expo",url:t.url}]}});
+for(const [i,t] of q.claim(2,id).entries()){
+ const metadata={"@type":"Organization",name:i===0?"Example Exhibitions":"Example Venue",url:t.url,email:"team@example.test"};
+ const html='<script type="application/ld+json">'+JSON.stringify(metadata)+'</script><p>'+(i===0?"We organise exhibitions.":"Venue for professional events.")+'</p>';
+ const result=await jobScan(t.url,{depth:1,mode:"rules",render:false,fields:FIELDS.map(([key])=>key),fetchPage:async url=>({url,html,ok:true,code:200})});
+ q.finish(t,result);
+}
 for(const [k,name] of ["Trade show organisers — West region","Conference and summit prospects","Exhibition research — South region"].entries()){const urls=Array.from({length:18+k*5},(_,i)=>"https://fixture-"+k+"-"+i+".test/");const batch=q.create({name,depth:2,mode:"rules",conditions:"",fields:FIELDS.map(([f])=>f),urls});for(const [i,task] of q.claim(urls.length,batch).entries()){q.finish(task,{organizer:i%5===0?null:i%3===0?false:true,fields:{company:"Synthetic company "+(k+1)+"-"+(i+1),website:task.url,email:"research@fixture-"+k+"-"+i+".test",event_city:"Pune"},upcomingEvents:[],reason:"Synthetic browser fixture",score:74,confidence:78,evidence:{pages:[task.url],role:[]}});}if(k===1)q.state(batch,"pause");}
 q.close();
 const port=3197,base="http://localhost:"+port;
@@ -64,7 +70,7 @@ try{
  page.off("request",recordPost);assert.equal(posts.length,1,"double activation must create only one batch");
  assert.deepEqual(posts[0].urls,["https://preflight-one.test/","https://preflight-two.test/"]);
  await click("← All jobs");await check(()=>document.body.innerText.includes("Sample exhibition research"));await page.click("[data-job-id="+JSON.stringify(id)+"]");await check(()=>document.body.innerText.includes("Example Exhibitions"));await shot("results");
- await click("View");await check(()=>!!document.querySelector('[role=dialog]'));await shot("evidence");await page.keyboard.press("Escape");await check(()=>!document.querySelector('[role=dialog]'));
+ await click("View");await check(()=>!!document.querySelector('[role=dialog]'));await check(()=>document.querySelector('[role=dialog]').innerText.includes("Extraction coverage")&&document.querySelector('[role=dialog]').innerText.includes("first-party pages read"));await page.evaluate(()=>{const s=[...document.querySelectorAll("summary")].find(e=>e.textContent==="Field-by-field coverage");s?.click();});await check(()=>document.querySelector('[role=dialog]').innerText.includes("Not applicable to available evidence"));await shot("evidence");await page.keyboard.press("Escape");await check(()=>!document.querySelector('[role=dialog]'));
  await click("Lead directory");await check(()=>!!document.querySelector("input[aria-label=\"Search directory\"]"));await page.type("input[aria-label=\"Search directory\"]","Example Exhibitions");await check(()=>document.body.innerText.includes("Example Exhibitions"));await shot("directory");await page.click(".directory-metric:nth-child(2)");await check(()=>document.querySelector('select[aria-label="Directory category"]')?.value==="confirmed");
  await click("Admin console");await check(()=>!!document.querySelector("#admin-email")&&!!document.querySelector("#limit-dailyAttempts"));await shot("admin");
  await page.setViewport({width:390,height:844,deviceScaleFactor:1});await overflow();assert.equal(await page.$eval(".workspace-nav",el=>getComputedStyle(el).position),"fixed");assert(await page.$eval(".workspace-nav",el=>el.getBoundingClientRect().bottom<=innerHeight));await shot("mobile-admin");
