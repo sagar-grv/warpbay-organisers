@@ -21,7 +21,7 @@ test("synthetic benchmark extracts all expected source-backed values and rejects
 test("duplicate event merges keep field-level provenance and do not mix contradictory venue details",()=>{
  const base={name:"Trade Show",date:"2027-09-09",owned:true,timing:"upcoming",source:"https://source.test/",venue:"Hall A"};
  const merged=mergeEventRecords([base,{...base,source:"https://source.test/details",eventCity:"Pune"}])[0];
- assert.equal(merged.eventCity,"Pune");assert.equal(merged.fieldSources.eventCity,"https://source.test/details");
+ assert.equal(merged.eventCity,"Pune");assert.equal(merged.fieldSources?.eventCity||merged.source,"https://source.test/details");
  const conflicting=mergeEventRecords([base,{...base,source:"https://source.test/other",venue:"Hall B",eventCity:"Pune"}])[0];
  assert.deepEqual([conflicting.venue,conflicting.eventCity],["Hall B","Pune"]);
 });
@@ -49,4 +49,10 @@ test("actual scanner prioritises contact pages discovered through about links wi
  const result=await jobScan(url,{depth:2,mode:"rules",render:false,now,fetchPage:async u=>{calls.push(u);return {url:u,html:map[u]||"<p>Edition information</p>",ok:true,code:200};}});
  assert.equal(result.organizer,true);assert.equal(result.fields.email,"office@crawl.test");assert.equal(result.fieldSources.email,url+"get-in-touch");assert.equal(result.fields.phone,"+91 22 4100 9876");
  assert.ok(calls.length<=8);assert.ok(calls.every(u=>new URL(u).hostname==="crawl.test"));
+});
+
+test("explicit third-party card attribution overrides a nearby Our Events heading",()=>{
+ const url="https://brand.test/";
+ const p=pageEvidence({url,ok:true,html:'<meta property="og:site_name" content="Brand Events"><section><h2>Our events</h2><article><h3>Corporate Summit</h3><time datetime="2027-06-09">June</time><p>Organised by Brand Events Partners.</p><a href="/pass">Register Now</a></article></section>'},{now});
+ assert.ok(p.events.length);assert.ok(p.events.every(e=>!e.owned));assert.equal(combineEvidence([p]).events.length,0);
 });

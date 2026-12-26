@@ -5,9 +5,9 @@ import {watchVisiblePage,queueIsActive,jobIsActive} from "../lib/visible-poll";
 import LeadDirectory from "./LeadDirectory";
 import JobOverview,{ResearchIcon} from "./JobOverview";
 import {worksheetInfo,websiteValues,dataWorksheets} from "../lib/screen-import";
-import {normalize,FIELDS,FIELD_GROUPS,PRIMARY_FIELDS,label,MAX_URLS,RESULT_PAGE_SIZE,RESULT_FILTERS,filterCategories,FAILURE_CATEGORIES,SALES_STAGES,getDiscoveredEvents,priorityScore,keywordMatched} from "../lib/screen-shared";
+import {normalize,FIELDS,FIELD_GROUPS,PRIMARY_FIELDS,coverageRecord,eventStatusLabel,eventIsUpcoming,projectedEventIsUpcoming,label,MAX_URLS,RESULT_PAGE_SIZE,RESULT_FILTERS,filterCategories,FAILURE_CATEGORIES,SALES_STAGES,getDiscoveredEvents,priorityScore,keywordMatched} from "../lib/screen-shared";
 
-const CORE_FIELDS=[...PRIMARY_FIELDS,"event_venue","event_city","event_region","event_country","event_website","event_source"];
+const CORE_FIELDS=[...PRIMARY_FIELDS,"address","event_end","event_venue","event_city","event_region","event_country","event_website","event_source"];
 const fieldNames=Object.fromEntries(FIELDS);
 const fieldList=keys=>keys.map(k=>fieldNames[k]||k).join(", ");
 const DEPTHS=[[1,"Quick homepage","Fast check. May miss events and contacts on other pages."],[2,"Company and events","Recommended for lead research. Checks contacts, portfolios and event pages."],[3,"Linked sites","Also visits linked sites. External pages cannot prove ownership."]];
@@ -30,9 +30,10 @@ const post=body=>api("/api/jobs",{method:"POST",headers:{"content-type":"applica
 const number=n=>Number(n||0).toLocaleString();
 function Status({row}){const s=label(row);return <><span className={"screen-status status-"+s.toLowerCase()}>{STATUS[s]||s}</span>{keywordMatched(row)&&s!=="TRUE"&&<small className="screen-status status-keyword">Keyword-qualified</small>}{row.r?.mlReview?.qualified&&s!=="TRUE"&&<small className="screen-status status-null">ML-assisted review</small>}</>;}
 function ResultEventCell({row,view}){
-  const list=view==='events'?getDiscoveredEvents(row.r):row.r?.upcomingEvents||[];
-  if(!list.length)return row.r?.fields?.event||'—';
-  return <>{list.slice(0,3).map((e,i)=><div key={i}><strong>{e.name}</strong><small>{[e.date,e.venue,e.eventCity,e.eventRegion,e.eventCountry].filter(Boolean).join(' · ')}</small>{view==='events'&&<small>{e.ownershipVerified?'Ownership verified':'Ownership needs review'}{e.source&&/^https?:/i.test(e.source)&&<> · <a href={e.source} target="_blank" rel="noreferrer">Source</a></>}</small>}</div>)}{list.length>3&&<small>+{list.length-3} more in View</small>}</>;
+  const discovery=view==='events'||view==='sales'&&keywordMatched(row)&&label(row)!=='TRUE';
+  const list=discovery?getDiscoveredEvents(row.r).filter(e=>view==='events'||eventIsUpcoming(e)):(row.r?.upcomingEvents||[]).filter(projectedEventIsUpcoming);
+  if(!list.length)return row.r?.upcomingEvents?.length?'—':row.r?.fields?.event||'—';
+  return <>{list.slice(0,3).map((e,i)=><div key={i}><strong>{e.name}</strong><small>{[e.date,e.venue,e.eventCity,e.eventRegion,e.eventCountry,discovery?eventStatusLabel(e):null].filter(Boolean).join(' · ')}</small>{discovery&&<small>{e.ownershipVerified?'Ownership verified':'Ownership needs review'}{e.source&&/^https?:/i.test(e.source)&&<> · <a href={e.source} target="_blank" rel="noreferrer">Source</a></>}</small>}</div>)}{list.length>3&&<small>+{list.length-3} more in View</small>}</>;
 }
 function ReviewPriorityCell({row}){
  if(row.status==='failed')return <small>Technical failure</small>;
@@ -187,7 +188,7 @@ function Evidence({id,row,onClose,onReview,job,onRescan,workerReview,canScan,can
     return()=>controller.abort();
   },[id,row.url]);
   const facts=FIELDS.filter(([k])=>row.r?.fields?.[k]&&!["events","event_history","domain_match"].includes(k));
-  const coverage=row.r?.dataQuality;
+  const coverage=coverageRecord(row.r);
   const coreGaps=coverage?[...coverage.notFound,...coverage.incomplete].filter(k=>PRIMARY_FIELDS.includes(k)):[];
   const renderFacts=keys=><div className="screen-fields">{facts.filter(([k])=>keys.includes(k)).map(([k,t])=><label key={k}>{t}<b>{row.r.fields[k]}</b>{row.r?.fieldSources?.[k]&&<small><a href={row.r.fieldSources[k]} target="_blank" rel="noreferrer">Source</a></small>}</label>)}</div>;
   async function review(action){
@@ -206,7 +207,7 @@ function Evidence({id,row,onClose,onReview,job,onRescan,workerReview,canScan,can
     {(row.r?.discoveredEvents||row.r?.events)?.length>0&&<section className="event-records"><h3>Discovered events</h3>{(row.r.discoveredEvents||row.r.events).map((event,i)=><article key={i}>
       <strong>{event.name}</strong>{event.ownershipVerified===false&&<small>Organiser ownership needs review</small>}<small>{[event.timing,event.date||"Date unconfirmed",event.endDate].filter(Boolean).join(" · ")}</small>
       <div>{[event.venue,event.eventCity,event.eventRegion,event.eventCountry].filter(Boolean).join(", ")||"Location unconfirmed"}</div>
-      {event.organizer&&<div>{event.ownershipVerified===true?"Organised by ":"Reported organiser: "}{event.organizer}</div>}{event.eventStatus&&/Event(?:Cancelled|Postponed)/i.test(event.eventStatus)&&<small>{/Cancelled/i.test(event.eventStatus)?"Cancelled":"Postponed"} per published event metadata</small>}
+      {event.organizer&&<div>{event.ownershipVerified===true?"Organised by ":"Reported organiser: "}{event.organizer}</div>}{event.eventStatus&&/Event(?:Cancelled|Postponed)/i.test(event.eventStatus)&&<small>{/Cancelled/i.test(event.eventStatus)?"Cancelled":"Postponed"} per <a href={event.fieldSources?.eventStatus||event.source} target="_blank" rel="noreferrer">published event metadata</a></small>}
       {event.source&&/^https?:/i.test(event.source)&&<a href={event.source} target="_blank" rel="noreferrer">Event source</a>}
     </article>)}</section>}
     {FIELD_GROUPS.slice(0,2).map(([group,keys])=>facts.some(([k])=>keys.includes(k))&&<section key={group}><h3>{group}</h3>{renderFacts(keys)}</section>)}
