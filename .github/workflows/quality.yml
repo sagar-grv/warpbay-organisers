@@ -28,6 +28,27 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
+      - name: Cache pinned Blood renderer
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'studio/')
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/warpbay-blood-v0.1.10
+          key: warpbay-blood-0.1.10-linux-x64-b06624c1
+      - name: Verify isolated Blood capability (no database credentials)
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'studio/')
+        run: node scripts/prepare-blood-renderer.mjs
+      - name: Synthetic Blood fallback fidelity benchmark
+        if: env.BLOOD_READY == '1'
+        run: |
+          node scripts/benchmark-blood.mjs 3 > "$RUNNER_TEMP/warpbay-blood-results.json"
+          node --input-type=module -e 'import {readFileSync} from "node:fs"; const p=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/warpbay-blood-results.json")); console.log("Blood benchmark aggregate", JSON.stringify(p.metrics));'
+      - name: Upload Blood benchmark
+        if: env.BLOOD_READY == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: blood-renderer-benchmark
+          path: ${{ runner.temp }}/warpbay-blood-results.json
+          retention-days: 1
       - run: npm test
       - run: npm run lint
       - run: npm run build

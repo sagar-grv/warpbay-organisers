@@ -4,6 +4,7 @@ import {closeScreenBrowser} from "../lib/screen-crawl.js";
 import {workerIdleExpired} from "../lib/worker-idle.js";
 import {freeMode,productResourceStatus} from "../lib/resource-guard.js";
 import {randomUUID} from "node:crypto";
+import {createLazyWorkerBlood,setupWorkerBlood} from "../lib/worker-blood.js";
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const concurrency=Math.max(1,Math.min(20,Number(process.env.WORKER_CONCURRENCY)||5));
@@ -24,6 +25,7 @@ const once=process.argv.includes("--once");
 const deadline=process.env.RUN_MINUTES?Date.now()+Number(process.env.RUN_MINUTES)*60000:Infinity;
 const idleExitSeconds=process.env.IDLE_EXIT_SECONDS;
 let idleSince=Date.now(),lastBudgetCheck=0;
+const workerBlood=process.env.SCREEN_BLOOD_AUTO==="1"?createLazyWorkerBlood({startSetup:()=>!stopping&&Date.now()+60000<deadline?setupWorkerBlood():null}):undefined;
 let heartbeatBusy=false;
 const heartbeat=setInterval(async()=>{
   if(heartbeatBusy||stopping)return;
@@ -43,7 +45,7 @@ heartbeat.unref();
 async function processTask(task){
   let result;
   try{
-    result=await jobScan(task.url,{depth:task.depth,conditions:freeMode()?"":task.conditions,fields:task.fields,mode:freeMode()||process.env.SCREEN_MANUAL_AI==="1"&&task.mode==="hybrid"&&!task.conditions?"rules":task.mode});
+    result=await jobScan(task.url,{bloodPage:workerBlood,depth:task.depth,conditions:freeMode()?"":task.conditions,fields:task.fields,mode:freeMode()||process.env.SCREEN_MANUAL_AI==="1"&&task.mode==="hybrid"&&!task.conditions?"rules":task.mode});
     if(freeMode()&&!result.failed&&(task.mode==="ai"||task.conditions)){result={...result,organizer:null,confidence:0,reason:"External AI/custom condition review is paused in free-only mode. Inspect the source-backed rule result."};}
     if(result.ai?.failed&&process.env.SCREEN_MANUAL_AI==="1"&&!task.conditions)result={...result,organizer:null,confidence:0,reason:"AI could not confirm the evidence. Review the saved sources or retry later."};
     else if(result.ai?.failed&&(task.mode==="ai"||task.conditions))result={...result,failed:true,error:result.reason,errorCategory:"ai"};

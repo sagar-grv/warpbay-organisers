@@ -39,6 +39,7 @@ jobs:
           STORAGE: supabase
           SCREEN_DATABASE_URL: ${{ secrets.WARP_SCREEN_DATABASE_URL || secrets.WARP_PREVIEW_DATABASE_URL }}
           SCREEN_FREE_MODE: "1"
+          SCREEN_BLOOD_AUTO: "1"
           SCREEN_MANUAL_AI: "1"
           SCREEN_AI_SEMANTIC: "1"
           CRAWLEE_LOG_LEVEL: "OFF"
