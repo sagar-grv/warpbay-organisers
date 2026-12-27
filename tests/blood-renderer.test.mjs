@@ -57,3 +57,15 @@ test("actual pinned isolated renderer handles inline JS, final URL rejection and
  const second=render(page('<p>Draft</p><script>setTimeout(()=>document.querySelector("p").textContent="Two",80)</script>'));
  assert.equal(await render(page("<p>Third</p>")),null);assert.ok(await first);assert.ok(await second);
 });
+
+test("worker setup is lazy, shared by eligible renders, and fails closed permanently",async()=>{
+ const {createLazyWorkerBlood}=await import("../lib/worker-blood.js");let setups=0,renders=0;
+ const lazy=createLazyWorkerBlood({startSetup:async()=>{setups++;return {binary:"stub",mode:"namespace"};},makeRenderer:()=>async p=>{renders++;return p;}});
+ assert.equal(setups,0);
+ await jobScan(url,{depth:1,mode:"rules",fetchPage:async()=>page("<p>Static organiser. We organise exhibitions.</p>"),bloodPage:lazy,renderPage:async()=>null});assert.equal(setups,0);
+ await jobScan(url,{depth:1,mode:"rules",fetchPage:async()=>page('<div id=root>Loading</div><script src="/app.js"></script>'),bloodPage:lazy,renderPage:async()=>null});assert.equal(setups,0);
+ await jobScan(url,{depth:1,mode:"rules",fetchPage:async()=>({url,ok:false,code:403,err:"HTTP 403"}),bloodPage:lazy,renderPage:async()=>null});assert.equal(setups,0);
+ await Promise.all([lazy(page("<p>One</p>")),lazy(page("<p>Two</p>"))]);assert.equal(setups,1);assert.equal(renders,2);
+ let failed=0;const unavailable=createLazyWorkerBlood({startSetup:async()=>{failed++;throw Error("offline");}});
+ assert.equal(await unavailable(page("one")),null);assert.equal(await unavailable(page("two")),null);assert.equal(failed,1);
+});

@@ -1,4 +1,4 @@
-// Hosted worker bootstrap, before database credentials enter its environment.
+// Worker bootstrap always runs in an allowlisted, credential-free subprocess (or secret-free CI step).
 // Only a fixed release artifact and image are retrieved; no install script runs.
 import {spawnSync} from "node:child_process";
 import {existsSync,lstatSync,mkdirSync,readFileSync,writeFileSync,chmodSync,realpathSync,renameSync,unlinkSync,appendFileSync} from "node:fs";
@@ -46,10 +46,10 @@ async function prepare(){
       // Only a successful real isolated execution makes the engine selectable.
       writeEnv({BLOOD_BROWSER_BIN:bin,BLOOD_ISOLATION:mode,BLOOD_READY:"1"});
       note("verified "+mode+" isolation and pinned release v"+BLOOD_VERSION+".");
-      return true;
+      return {binary:bin,mode};
     }
     note(mode+" probe failed; not enabling it.");
   }
   note("no verified renderer; secured Chromium remains the fallback.");
 }
-try{await prepare();}catch{note("setup failed closed; secured Chromium remains the fallback.");}
+try{const config=await prepare();if(config)console.log("BLOOD_CONFIG "+JSON.stringify(config));}catch{note("setup failed closed; secured Chromium remains the fallback.");}
