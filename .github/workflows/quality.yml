@@ -39,7 +39,9 @@ jobs:
         run: node scripts/prepare-blood-renderer.mjs
       - name: Synthetic Blood fallback fidelity benchmark
         if: env.BLOOD_READY == '1'
-        run: node scripts/benchmark-blood.mjs 3 > "${{ runner.temp }}/warpbay-blood-results.json"
+        run: |
+          node scripts/benchmark-blood.mjs 3 > "$RUNNER_TEMP/warpbay-blood-results.json"
+          node --input-type=module -e 'import {readFileSync} from "node:fs"; const p=JSON.parse(readFileSync(process.env.RUNNER_TEMP+"/warpbay-blood-results.json")); console.log("Blood benchmark aggregate", JSON.stringify(p.metrics));'
       - name: Upload Blood benchmark
         if: env.BLOOD_READY == '1'
         uses: actions/upload-artifact@v4

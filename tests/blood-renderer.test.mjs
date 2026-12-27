@@ -69,3 +69,11 @@ test("worker setup is lazy, shared by eligible renders, and fails closed permane
  let failed=0;const unavailable=createLazyWorkerBlood({startSetup:async()=>{failed++;throw Error("offline");}});
  assert.equal(await unavailable(page("one")),null);assert.equal(await unavailable(page("two")),null);assert.equal(failed,1);
 });
+
+test("hosted worker lazy bootstrap uses a pre-staged isolated renderer",{skip:process.env.BLOOD_READY!=="1"||!process.env.RUNNER_TEMP,timeout:45000},async()=>{
+ const {setupWorkerBlood}=await import("../lib/worker-blood.js");
+ const config=await setupWorkerBlood(process.env.RUNNER_TEMP);
+ assert.ok(config);assert.equal(config.mode,process.env.BLOOD_ISOLATION);
+ const render=createBloodRenderer(config),result=await render(page('<p>Draft</p><script>document.querySelector("p").textContent="LazyReady"</script>'));
+ assert.ok(result?.html.includes("<p>LazyReady</p>"));
+});
