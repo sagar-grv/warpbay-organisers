@@ -34,6 +34,13 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci --omit=dev
+      - name: Cache pinned Blood renderer
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/warpbay-blood-v0.1.10
+          key: warpbay-blood-0.1.10-linux-x64-b06624c1
+      - name: Verify isolated Blood capability (no database credentials)
+        run: node scripts/prepare-blood-renderer.mjs
       - name: Process screening queue
         env:
           STORAGE: supabase
