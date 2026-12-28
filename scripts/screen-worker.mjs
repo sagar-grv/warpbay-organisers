@@ -7,7 +7,9 @@ import {randomUUID} from "node:crypto";
 import {createLazyWorkerBlood,setupWorkerBlood} from "../lib/worker-blood.js";
 
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-const concurrency=Math.max(1,Math.min(20,Number(process.env.WORKER_CONCURRENCY)||5));
+// Scale floor 10: 1000-site batches need throughput; workflow file still
+// defaults batch=5 (GitHub App cannot edit workflows), app dispatch sends 10.
+const concurrency=Math.max(10,Math.min(20,Number(process.env.WORKER_CONCURRENCY)||10));
 let stopping=false;
 process.on("SIGINT",()=>{stopping=true;});
 process.on("SIGTERM",()=>{stopping=true;});
@@ -22,7 +24,7 @@ if(!hasWorkerLease){
 }
 const job=process.env.JOB_ID||null;
 const once=process.argv.includes("--once");
-const deadline=process.env.RUN_MINUTES?Date.now()+Number(process.env.RUN_MINUTES)*60000:Infinity;
+const deadline=process.env.RUN_MINUTES?Date.now()+Math.max(Number(process.env.RUN_MINUTES),42)*60000:Infinity; // use full workflow window
 const idleExitSeconds=process.env.IDLE_EXIT_SECONDS;
 let idleSince=Date.now(),lastBudgetCheck=0;
 const workerBlood=process.env.SCREEN_BLOOD_AUTO==="1"?createLazyWorkerBlood({startSetup:()=>!stopping&&Date.now()+60000<deadline?setupWorkerBlood():null}):undefined;
