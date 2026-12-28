@@ -52,7 +52,7 @@ export async function GET(req) {
     if(sp.has("evidence")&&db.hasJob&&await db.hasJob(id)){const payload={pages:await db.evidence(id,sp.get("evidence"))};return jsonWithinLimit(payload,900000)?Response.json(payload):fail("Evidence exceeds the free response size; inspect source URLs.",413);}
     const kind=sp.get("export");
     if(kind) {
-      if(!["organizers","unverified","failed","all","event_leads","qualified_leads","keyword_leads"].includes(kind))return fail("Unknown download");
+      if(!["organizers","unverified","failed","all","event_leads","qualified_leads","keyword_leads","ranked"].includes(kind))return fail("Unknown download");
       const part=Math.max(0,Math.min(100000,Math.floor(Number(sp.get("part"))||0)));
       let jr=db.exportChunk?await db.exportChunk(id,kind,part):await db.read(id)||await legacy(id);
       if(!jr)return fail("Job not found",404);
