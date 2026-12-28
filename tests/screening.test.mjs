@@ -32,6 +32,13 @@ test("DNS fallback rejects private answers and only reports a missing domain aft
   await assert.rejects(resolvePublic("unknown.example",{lookup:async()=>{throw missing;},direct:async()=>[],doh:async()=>({records:[],nxdomain:true})}),error=>error.code==="ENOTFOUND"&&/Domain not found/.test(error.message));
   await assert.rejects(resolvePublic("unknown.example",{lookup:async()=>{throw missing;},direct:async()=>[],doh:async()=>{throw new Error("resolver connection failed");}}),error=>error.code==="EAI_AGAIN"&&/unavailable/.test(error.message));
 });
+test("fake-IP DNS answers verified via HTTPS DNS, private answers still blocked",async()=>{
+  const fake=[{address:"198.18.113.78",family:4}];
+  const records=await resolvePublic("fakeip.example",{lookup:async()=>fake,direct:async()=>fake,doh:async()=>({records:[{address:"93.184.216.34",family:4}],nxdomain:false})});
+  assert.deepEqual(records,[{address:"93.184.216.34",family:4}]);
+  await assert.rejects(resolvePublic("fakeip2.example",{lookup:async()=>fake,direct:async()=>fake,doh:async()=>({records:[{address:"10.0.0.5",family:4}],nxdomain:false})}),/Blocked address/);
+  await assert.rejects(resolvePublic("lan.example",{lookup:async()=>[{address:"192.168.1.4",family:4}],direct:async()=>[],doh:async()=>({records:[{address:"93.184.216.34",family:4}],nxdomain:false})}),/Blocked address/);
+});
 test("role uses explicit evidence, keeps venue mentions and conflicting roles separate",()=>{
   assert.equal(classifyRole([{url:site,text:"We organise conferences at the exhibition centre"}]).organizer,true);
   assert.equal(classifyRole([{url:site,text:"We provide event software and event rentals"}]).organizer,false);
