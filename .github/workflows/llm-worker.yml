@@ -5,6 +5,8 @@ name: llm-worker
 #   WARP_NVIDIA_API_KEY     - NVIDIA LLM key (primary provider)
 #   WARP_SCREEN_DATABASE_URL - SCREEN_DATABASE_URL
 on:
+  schedule:
+      - cron: "17 */2 * * *"
   workflow_dispatch:
     inputs:
       job:
