@@ -1,0 +1,56 @@
+name: llm-worker
+# LLM-first screening worker. Runs on GitHub Actions so Vercel (free) stays
+# UI/API/export only and its limits are not exhausted by crawling/LLM calls.
+# Production environment secrets (already in repo Settings):
+#   WARP_NVIDIA_API_KEY     - NVIDIA LLM key (primary provider)
+#   WARP_SCREEN_DATABASE_URL - SCREEN_DATABASE_URL
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Screening job UUID (empty = drain ready queue)"
+        required: false
+        default: ""
+      batch:
+        description: "Concurrent websites (1-20)"
+        required: false
+        default: "5"
+permissions:
+  contents: read
+concurrency:
+  group: warpbay-llm-worker
+  cancel-in-progress: false
+jobs:
+  llm-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --omit=dev
+      - name: Process queue (LLM-first)
+        env:
+          STORAGE: supabase
+          SCREEN_DATABASE_URL: ${{ secrets.WARP_SCREEN_DATABASE_URL }}
+          NVIDIA_API_KEY: ${{ secrets.WARP_NVIDIA_API_KEY }}
+          SCREEN_LLM_FIRST: "1"
+          # SCREEN_FREE_MODE deliberately unset: free mode disables AI.
+          CRAWLEE_LOG_LEVEL: "OFF"
+          REQUESTED_JOB_ID: ${{ inputs.job }}
+          WORKER_CONCURRENCY: ${{ inputs.batch || '5' }}
+          RUN_MINUTES: "38"
+          IDLE_EXIT_SECONDS: "15"
+        run: |
+          if [[ -z "$SCREEN_DATABASE_URL" || -z "$NVIDIA_API_KEY" ]]; then
+            echo "SCREEN_DATABASE_URL and NVIDIA_API_KEY secrets are required."
+            exit 1
+          fi
+          if [[ -n "$REQUESTED_JOB_ID" ]]; then
+            if [[ ! "$REQUESTED_JOB_ID" =~ ^[0-9a-f-]{36}$ ]]; then echo "Invalid job UUID."; exit 1; fi
+            export JOB_ID="$REQUESTED_JOB_ID"
+          fi
+          node scripts/screen-worker.mjs
