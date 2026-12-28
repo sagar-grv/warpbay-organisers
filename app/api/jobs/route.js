@@ -121,13 +121,13 @@ export async function POST(req) {
         const current=db.readPage?await db.readPage(body.id,resultQuery(new URLSearchParams())):await db.read(body.id);
         if(!current||current.state!=='queued'||!current.counts.waiting)return fail('Only a waiting job can request a worker.',409);
         if(!workerInfo().canDispatch)return fail('Automatic hosted dispatch is not configured. Start the local worker or run the GitHub scan workflow.',409);
-        const dispatch=await queueScan({jobId:body.id,batch:5,why:'manual retry',forceDispatch:true});
+        const dispatch=await queueScan({jobId:body.id,batch:10,why:'manual retry',forceDispatch:true});
         if(!dispatch.queued)return fail('Worker dispatch failed: '+(dispatch.error||'unknown error'),502);
         return Response.json({ok:true,dispatch});
       }
       if(!["pause","resume","cancel","hide"].includes(body.action))return fail("Unknown action");
       const ok=await db.state(body.id,body.action);if(!ok)return fail("Job cannot be changed");
-      if(body.action==="resume"&&process.env.VERCEL==="1"&&(await productResourceStatus(db)).canScan)await queueScan({jobId:body.id,batch:5,why:"resume"});
+      if(body.action==="resume"&&process.env.VERCEL==="1"&&(await productResourceStatus(db)).canScan)await queueScan({jobId:body.id,batch:10,why:"resume"});
       return Response.json({ok:true});
     }
     if(!Array.isArray(body.urls)||!body.urls.length||body.urls.length>MAX_URLS)return fail("Upload 1 to "+MAX_URLS+" website URLs");
@@ -150,7 +150,7 @@ export async function POST(req) {
     await logAct(req,{action:"create",area:"job",target:id,detail:urls.length+" websites, depth "+depth});
     let dispatch;
     const resource=await productResourceStatus(db);
-    if(process.env.VERCEL==="1"){if(resource.canScan)dispatch=await queueScan({jobId:id,batch:5,why:"screening job"});else dispatch={queued:true,runner:"budget-wait",jobId:id,why:resource.blocked.join("; ")};}
+    if(process.env.VERCEL==="1"){if(resource.canScan)dispatch=await queueScan({jobId:id,batch:10,why:"screening job"});else dispatch={queued:true,runner:"budget-wait",jobId:id,why:resource.blocked.join("; ")};}
     return Response.json({jobId:id,added:urls.length,bad,dup,reused,dispatch});
   }catch(e){console.error("job write",e.code||e.name);return /^Free resource limit:/.test(e.message||"")?fail(e.message,429):fail("Could not save screening job",500);}
 }

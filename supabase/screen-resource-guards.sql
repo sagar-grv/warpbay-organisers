@@ -4,8 +4,8 @@ begin;
 create table if not exists public.screen_resource_policy (
  singleton boolean primary key default true check(singleton),
  paused boolean not null default false,
- daily_attempts int not null default 200 check(daily_attempts between 0 and 200),
- monthly_attempts int not null default 2500 check(monthly_attempts between 0 and 2500),
+ daily_attempts int not null default 2000 check(daily_attempts between 0 and 2000),
+ monthly_attempts int not null default 20000 check(monthly_attempts between 0 and 20000),
  max_pending int not null default 10000 check(max_pending between 1 and 10000),
  max_db_bytes bigint not null default 350000000 check(max_db_bytes between 1000000 and 350000000),
  daily_requests int not null default 3000 check(daily_requests between 0 and 3000),
