@@ -104,3 +104,18 @@ test("meta calibration: type/score bands clamped, de-obfuscated email candidate"
   assert.ok(ev.candidates.emails.includes("info@xevents.com"));
   assert.ok(ev.text.includes("info@xevents.com"));
 });
+
+test("v3 calibration: producer portfolio and event-brand rescues, wedding stays low", () => {
+  const producerText = "Our events: CIO Summit 2025, CIO Summit 2026, 5th edition. Upcoming conferences. Delegate registration open. Become a sponsor. Early bird delegate pass. Organised by Acme Media Pvt. Ltd. Contact events@acmemedia.com";
+  const p = validateExtraction({ ...expoRaw, type: "Event agency", score: 25, emails: [], phones: [] }, { url: "https://acmemedia.com", evidenceText: producerText });
+  assert.equal(p.type, "Organizer"); assert.ok(p.score >= 75);
+  const brandText = "Gifts World Expo. Organised by Mex Exhibitions. Exhibit with us. Contact info@mexexhibits.com";
+  const b = validateExtraction({ ...expoRaw, company_name: "Gifts World Expo", type: "Event agency", score: 25, emails: [], phones: [] }, { url: "https://giftsworldexpo.com", evidenceText: brandText });
+  assert.equal(b.type, "Organizer"); assert.ok(b.score >= 80);
+  const weddingText = "Wedding planner. Mehndi sangeet bridal decor. Our events are weddings. Book your stall at wedding expo 2026. Delegate registration.";
+  const w = validateExtraction({ ...expoRaw, type: "Wedding planner", score: 25, emails: [], phones: [] }, { url: "https://weddings.example.com", evidenceText: weddingText });
+  assert.ok(w.score <= 34);
+  const councilText = "Export promotion council. India Pavilion at WHX Dubai 2026 trade fair. Exhibit at our pavilion. Sponsorship opportunities.";
+  const c = validateExtraction({ ...expoRaw, type: "Industry association", score: 58, emails: [], phones: [] }, { url: "https://council.example.in", evidenceText: councilText });
+  assert.ok(c.score >= 68);
+});
