@@ -9,7 +9,7 @@ test("production screening dispatches main workflow, legacy calls keep their own
   globalThis.fetch=async(url,opts)=>{calls.push({url,opts});return opts?.method==="POST"?{status:204}:{ok:true,json:async()=>({workflow_runs:[]})};};
   const id="00000000-0000-0000-0000-000000000001";
   assert.equal((await queueScan({jobId:id})).queued,true);
-  assert.match(calls.at(-1).url,/\/workflows\/scan\.yml\/dispatches$/);assert.equal(JSON.parse(calls.at(-1).opts.body).ref,"main");
+  assert.match(calls.at(-1).url,/\/workflows\/llm-worker\.yml\/dispatches$/);assert.equal(JSON.parse(calls.at(-1).opts.body).inputs.depth,undefined);assert.equal(JSON.parse(calls.at(-1).opts.body).ref,"main");
   assert.equal(JSON.parse(calls.at(-1).opts.body).inputs.job,id);
   assert.equal((await queueScan({why:"enrich"})).queued,true);assert.match(calls.at(-1).url,/\/workflows\/legacy-scan\.yml\/dispatches$/);
   process.env.SCREEN_EXTERNAL_WORKER="1";const n=calls.length;
