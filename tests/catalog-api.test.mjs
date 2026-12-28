@@ -13,7 +13,8 @@ test('catalog API entry point enforces permissions, bounded exports and resource
   const cookie='wb_session='+await signGoogle('owner@example.test');
   const req=(query='',headers={cookie})=>new Request('http://localhost/api/catalog'+query,{headers});
   assert.equal((await GET(req('',{}))).status,401);
-  assert.equal((await GET(req('?export=csv',{authorization:'Bearer local-cron-only'}))).status,401);
+  assert.equal((await GET(req('?export=csv',{}))).status,401);
+  assert.equal((await GET(req('?export=csv',{authorization:'Bearer local-cron-only'}))).status,200); // system secret may export for production verification
   assert.equal((await GET(req('?export=bad'))).status,400);
   db=await queue();const lead=buildCatalog([{jobId:'local',jobName:'Fixture',jobAt:new Date().toISOString(),at:new Date().toISOString(),url:'https://fixture.test/',status:'done',r:{organizer:true,fields:{company:'=evil',email:'team@fixture.test'},fieldSources:{email:'https://fixture.test/contact'}}}])[0];
   db.catalogPage=async()=>({rows:[lead],page:0,total:1,summary:{unique:1}});

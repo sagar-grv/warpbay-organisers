@@ -16,13 +16,15 @@ test("resource ledger fails closed, rejects oversized reservation and reports bl
  assert.equal(result.canScan,false);assert.equal(result.aiEnabled,false);assert.equal(result.ceilings.dailyAttempts,200);
  assert.equal(jsonWithinLimit({value:"é"},10),false);
 });
-test("trusted cron has only read and scan, not admin, review or export permissions",async()=>{
+test("trusted cron has only read, scan and export, not admin or review permissions",async()=>{
  const old=process.env.CRON_SECRET;process.env.CRON_SECRET="test-scope";
  try{
   const req=new Request("http://localhost/api/jobs",{headers:{authorization:"Bearer test-scope"}});
   assert.equal((await requireProductPermission(req,"read")).user.role,"system");
   assert.equal((await requireProductPermission(req,"scan")).error,null);
-  for(const permission of ["review","export","admin"])assert.equal((await requireProductPermission(req,permission)).error.status,401);
+  assert.equal((await requireProductPermission(req,"export")).error,null);
+  assert.deepEqual((await requireProductPermission(req,"export")).user.permissions,["read","scan","export"]);
+  for(const permission of ["review","admin"])assert.equal((await requireProductPermission(req,permission)).error.status,401);
  }finally{if(old===undefined)delete process.env.CRON_SECRET;else process.env.CRON_SECRET=old;}
 });
 test("hosted free mode cannot enable external AI by setting an API key",async()=>{
