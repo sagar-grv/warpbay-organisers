@@ -165,3 +165,9 @@ test("rankedRows sanitizes error notes, failed rows clean, rules rows derive typ
   assert.equal(sanitizeRankedNotes("provider HTTP 429", "fallback"), "fallback");
   assert.equal(deterministicExtraction({ url: "https://a.example.com", organizer: null }).score, 35);
 });
+
+test("all-fields export is labelled internal debug and ranked stays first", async () => {
+  const jobs = await readFile(new URL("../app/Jobs.js", import.meta.url), "utf8");
+  assert.match(jobs, /Internal debug — all fields \(not for sharing\)/);
+  assert.ok(jobs.indexOf('value="ranked"') < jobs.indexOf('value="all"'));
+});
