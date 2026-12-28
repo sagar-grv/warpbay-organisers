@@ -1,7 +1,5 @@
 name: scan
 on:
-  schedule:
-    - cron: "17 */2 * * *"
   workflow_dispatch:
     inputs:
       job:
