@@ -92,3 +92,15 @@ test("live-test fixes: phone formats, name swap, country from address, https upg
   const { upgradeHttps } = await import("../lib/crawl.js");
   assert.equal(upgradeHttps("http://example.com/a"), "https://example.com/a");
 });
+
+test("meta calibration: type/score bands clamped, de-obfuscated email candidate", () => {
+  const org = validateExtraction({ ...expoRaw, type: "Organizer", score: 30 }, { url: "https://x.com", evidenceText: expoText });
+  assert.ok(org.score >= 65);
+  const agency = validateExtraction({ ...expoRaw, type: "Event agency", score: 85 }, { url: "https://x.com", evidenceText: expoText });
+  assert.ok(agency.score <= 34);
+  const media = validateExtraction({ ...expoRaw, type: "Media + Events", score: 90 }, { url: "https://x.com", evidenceText: expoText });
+  assert.ok(media.score >= 50 && media.score <= 69);
+  const ev = buildEvidence([page("https://x.com/", "Contact info [at] xevents [dot] com or call +91 98765 43210 for stall booking.")]);
+  assert.ok(ev.candidates.emails.includes("info@xevents.com"));
+  assert.ok(ev.text.includes("info@xevents.com"));
+});
