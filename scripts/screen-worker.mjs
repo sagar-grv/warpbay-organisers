@@ -48,7 +48,8 @@ async function processTask(task){
     result=await jobScan(task.url,{bloodPage:workerBlood,depth:task.depth,conditions:freeMode()?"":task.conditions,fields:task.fields,mode:freeMode()?"rules":process.env.SCREEN_LLM_FIRST==="1"?"ai":process.env.SCREEN_MANUAL_AI==="1"&&task.mode==="hybrid"&&!task.conditions?"rules":task.mode});
     if(freeMode()&&!result.failed&&(task.mode==="ai"||task.conditions)){result={...result,organizer:null,confidence:0,reason:"External AI/custom condition review is paused in free-only mode. Inspect the source-backed rule result."};}
     if(result.ai?.failed&&process.env.SCREEN_LLM_FIRST!=="1"&&process.env.SCREEN_MANUAL_AI==="1"&&!task.conditions)result={...result,organizer:null,confidence:0,reason:"AI could not confirm the evidence. Review the saved sources or retry later."};
-    else if(result.ai?.failed&&(task.mode==="ai"||task.conditions))result={...result,failed:true,error:result.reason,errorCategory:"ai"};
+    // LLM-first AI failure stays a done row with its deterministic ranked
+    // extraction (lib/jobscan.js); never convert it to a failed task.
   }catch(e){
     result={failed:true,error:String(e.message).slice(0,200),errorCategory:"processing"};
   }

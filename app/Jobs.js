@@ -50,7 +50,7 @@ function Input({onCreate,onCancel,aiAvailable,initial,resource}){
   const importVersion=useRef(0),autoName=useRef(""),submitLock=useRef(false);
   const importBlocked=importState.status==="reading"||importState.status==="error";
   useEffect(()=>()=>{importVersion.current++;},[]);
-  const [reuseRecent,setReuseRecent]=useState(!initial);
+  const [reuseRecent,setReuseRecent]=useState(false);
   const [sheets,setSheets]=useState({}),[sheet,setSheet]=useState(""),[column,setColumn]=useState(0),[header,setHeader]=useState(true);
   const [pasted,setPasted]=useState(initial?.urls?.join("\n")||"");
   const [depth,setDepth]=useState(initial?.depth||2);
@@ -248,12 +248,15 @@ function Evidence({id,row,onClose,onReview,job,onRescan,workerReview,canScan,can
   </aside></div>;
 }
 
-function ExportControl({id,view}){
-  const [kind,setKind]=useState(view==="sales"?"qualified_leads":view==="review"?"unverified":view==="events"?"event_leads":"all"),[format,setFormat]=useState("csv"),[part,setPart]=useState(1);
+function ExportControl({id}){
+  const [kind,setKind]=useState("ranked"),[format,setFormat]=useState("xlsx"),[part,setPart]=useState(1);
+  const href=(exportKind,exportFormat)=>"/api/jobs?"+new URLSearchParams({id,export:exportKind,format:exportFormat,part:String(part-1)});
   return <div className="focus-export">
-    <label><span>Export</span><select aria-label="Export results" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">All results</option><option value="qualified_leads">Verified and keyword-qualified leads</option><option value="organizers">Confirmed organisers only</option><option value="keyword_leads">Keyword-qualified only</option><option value="unverified">Needs review</option><option value="failed">Failed websites</option><option value="event_leads">Discovered events (one event per row)</option></select></label>
-    <label><span>Format</span><select value={format} onChange={e=>setFormat(e.target.value)}><option value="csv">CSV</option><option value="xlsx">Excel</option></select></label>
-    <label>Part (500 sites)<input aria-label="Export part" type="number" min="1" max="1000" value={part} onChange={e=>setPart(Math.max(1,Number(e.target.value)||1))}/></label><a className="btn" href={"/api/jobs?"+new URLSearchParams({id,export:kind,format,part:String(part-1)})}>Download</a>
+    <a className="btn pri" href={href("ranked","xlsx")}>Download ranked Excel</a>
+    <a className="btn" href={href("ranked","csv")}>Ranked CSV</a>
+    <label><span>Export</span><select aria-label="Export results" value={kind} onChange={e=>setKind(e.target.value)}><option value="ranked">Ranked organiser sheet (exact format)</option><option value="all">All results</option><option value="qualified_leads">Verified and keyword-qualified leads</option><option value="organizers">Confirmed organisers only</option><option value="keyword_leads">Keyword-qualified only</option><option value="unverified">Needs review</option><option value="failed">Failed websites</option><option value="event_leads">Discovered events (one event per row)</option></select></label>
+    <label><span>Format</span><select value={format} onChange={e=>setFormat(e.target.value)}><option value="xlsx">Excel</option><option value="csv">CSV</option></select></label>
+    <label>Part (500 sites)<input aria-label="Export part" type="number" min="1" max="1000" value={part} onChange={e=>setPart(Math.max(1,Number(e.target.value)||1))}/></label><a className="btn" href={href(kind,format)}>Download</a>
   </div>;
 }
 
