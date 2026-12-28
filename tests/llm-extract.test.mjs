@@ -119,3 +119,17 @@ test("v3 calibration: producer portfolio and event-brand rescues, wedding stays 
   const c = validateExtraction({ ...expoRaw, type: "Industry association", score: 58, emails: [], phones: [] }, { url: "https://council.example.in", evidenceText: councilText });
   assert.ok(c.score >= 68);
 });
+
+test("v4 guards: service agency cap, media-primary cap, merge type consistency, contact backfill", () => {
+  const agencyText = "Falcon Exhibitions is a B2B exhibitions management company. We offer turnkey services for exhibitions. Plan and execute all your event requirements. Client goals first. InfoComm India 2026, IND-Texpo 2027. Contact info@falconfirst.com +91 98765 43210";
+  const a = validateExtraction({ ...expoRaw, company_name: "Falcon Exhibitions", type: "Organizer", score: 80, emails: [], phones: [] }, { url: "https://falconfirst.com", evidenceText: agencyText + "\nScraper contact candidates (from pages above): emails: info@falconfirst.com; phones: +91 98765 43210" });
+  assert.equal(a.type, "Event agency"); assert.ok(a.score <= 30);
+  assert.deepEqual(a.emails, ["info@falconfirst.com"]); assert.equal(a.phones.length, 1);
+  const mediaText = "Express Computer digital magazine. Advertise with us. Submit press release. Latest news. Upcoming events: Oracle Tech Day 2026 summit.";
+  const m = validateExtraction({ ...expoRaw, company_name: "Express Computer", type: "Organizer", score: 75, emails: [], phones: [] }, { url: "https://expresscomputer.in", evidenceText: mediaText });
+  assert.equal(m.type, "Media + Events"); assert.ok(m.score >= 50 && m.score <= 62);
+  const org = validateExtraction(expoRaw, { url: "http://x.com", evidenceText: expoText });
+  const grey = validateExtraction({ ...expoRaw, type: "Media + Events", score: 58 }, { url: "http://x.com", evidenceText: expoText });
+  const merged = mergeExtractions(org, grey);
+  assert.equal(merged.type, "Media + Events"); assert.equal(merged.score, 58);
+});
